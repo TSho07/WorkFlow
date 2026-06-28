@@ -226,7 +226,6 @@ const UsersPage = () => {
           )}
           <Form.Item name="role" label={t('users.role')} rules={[{ required: true, message: t('users.requiredRole', 'Please select a role!') }]}>
             <Select placeholder={t('users.chooseRole', 'Select role')}>
-              <Option value="ROLE_ADMIN">{t('role.admin', 'Administrator')}</Option>
               <Option value="ROLE_HEAD">{t('role.head', 'Head')}</Option>
               <Option value="ROLE_MANAGER">{t('role.manager', 'Manager')}</Option>
               <Option value="ROLE_EMPLOYEE">{t('role.employee', 'Employee')}</Option>

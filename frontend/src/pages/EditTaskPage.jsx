@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Form, Input, Select, Button, Slider, Upload, message, Space, Card, Typography, Row, Col, Progress, Avatar, Dropdown, Modal, Tabs, Timeline, DatePicker } from 'antd';
-import { ArrowLeftOutlined, UploadOutlined, FileOutlined, SaveOutlined, MoreOutlined, EditOutlined, DeleteOutlined, SendOutlined, PlusOutlined, CalendarOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, UploadOutlined, FileOutlined, SaveOutlined, MoreOutlined, EditOutlined, DeleteOutlined, SendOutlined, PlusOutlined, CalendarOutlined, UpOutlined, DownOutlined } from '@ant-design/icons';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import taskService from '../services/task.service';
@@ -24,6 +24,7 @@ const EditTaskPage = () => {
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [isFormCollapsed, setIsFormCollapsed] = useState(false);
 
   // States for comments
   const [comments, setComments] = useState([]);
@@ -143,6 +144,7 @@ const EditTaskPage = () => {
       setNewCommentContent('');
       message.success(t('tasks.commentAddedSuccess', 'Comment added successfully!'));
       await fetchComments();
+      await fetchActivities();
     } catch (error) {
       message.error(error.response?.data?.message || t('common.error'));
     }
@@ -166,6 +168,7 @@ const EditTaskPage = () => {
       setEditCommentContent('');
       message.success(t('tasks.commentUpdatedSuccess', 'Comment updated successfully!'));
       await fetchComments();
+      await fetchActivities();
     } catch (error) {
       message.error(error.response?.data?.message || t('common.error'));
     }
@@ -183,6 +186,7 @@ const EditTaskPage = () => {
           await taskService.deleteComment(commentId);
           message.success(t('tasks.commentDeletedSuccess', 'Comment deleted successfully!'));
           await fetchComments();
+          await fetchActivities();
         } catch (error) {
           message.error(error.response?.data?.message || t('common.error'));
         }
@@ -366,17 +370,35 @@ const EditTaskPage = () => {
             <Timeline 
               items={activities.map(act => {
                 let color = 'gray';
-                if (act.action.includes('tạo')) color = 'green';
-                else if (act.action.includes('phân công')) color = 'blue';
-                else if (act.action.includes('báo cáo')) color = 'orange';
-                else if (act.action.includes('trạng thái')) color = 'cyan';
+                const actionStr = act.action || '';
+                const parts = actionStr.split('|||');
+                const key = parts[0];
+                let displayAction = actionStr;
+
+                switch (key) {
+                  case 'TASK_CREATED': displayAction = t('activities.taskCreated', 'đã tạo công việc này'); color = 'green'; break;
+                  case 'TASK_ASSIGNED': displayAction = t('activities.taskAssigned', { user: parts[1], defaultValue: `đã phân công công việc cho ${parts[1]}` }); color = 'blue'; break;
+                  case 'TASK_UPDATED': displayAction = t('activities.taskUpdated', 'đã chỉnh sửa thông tin công việc'); break;
+                  case 'STATUS_CHANGED': displayAction = t('activities.statusChanged', { status: t(`status.${parts[1]}`), defaultValue: `đã thay đổi trạng thái thành ${t(`status.${parts[1]}`)}` }); color = 'cyan'; break;
+                  case 'ASSIGNEE_CHANGED': displayAction = t('activities.assigneeChanged', { old: parts[1], new: parts[2], defaultValue: `đã thay đổi phân công từ ${parts[1]} sang ${parts[2]}` }); color = 'blue'; break;
+                  case 'PROGRESS_UPDATED': displayAction = t('activities.progressUpdated', { progress: parts[1], defaultValue: `đã cập nhật tiến độ thành ${parts[1]}%` }); color = 'green'; break;
+                  case 'REPORT_UPLOADED': displayAction = t('activities.reportUploaded', { file: parts[1], defaultValue: `đã nộp báo cáo ${parts[1]}` }); color = 'orange'; break;
+                  case 'COMMENT_ADDED': displayAction = t('activities.commentAdded', 'đã thêm ý kiến trao đổi'); color = 'blue'; break;
+                  case 'COMMENT_UPDATED': displayAction = t('activities.commentUpdated', 'đã chỉnh sửa ý kiến trao đổi'); color = 'blue'; break;
+                  case 'COMMENT_DELETED': displayAction = t('activities.commentDeleted', 'đã xóa một ý kiến trao đổi'); color = 'red'; break;
+                  default: 
+                    if (actionStr.includes('tạo')) color = 'green';
+                    else if (actionStr.includes('phân công')) color = 'blue';
+                    else if (actionStr.includes('báo cáo')) color = 'orange';
+                    else if (actionStr.includes('trạng thái')) color = 'cyan';
+                }
                 
                 return {
                   color: color,
                   children: (
                     <div>
                       <Text strong>{act.userFullName}</Text>{' '}
-                      <Text>{act.action}</Text>
+                      <Text>{displayAction}</Text>
                       <div style={{ fontSize: '11px', color: '#868e96', marginTop: '4px' }}>
                         {new Date(act.timestamp).toLocaleString()}
                       </div>
@@ -417,95 +439,123 @@ const EditTaskPage = () => {
                   <Text type="secondary">{task?.title}</Text>
                 </Space>
               }
+              extra={
+                <Button 
+                  type="text" 
+                  icon={isFormCollapsed ? <DownOutlined /> : <UpOutlined />} 
+                  onClick={() => setIsFormCollapsed(!isFormCollapsed)}
+                />
+              }
               bordered={false}
               className="glass-card"
               style={{ boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.05)', borderRadius: '12px' }}
             >
               <Form form={form} layout="vertical" onFinish={onFinish}>
-                <Row gutter={16}>
-                  <Col xs={24} md={12}>
-                    <Form.Item label={t('tasks.project')}>
-                      <Input value={task?.project?.name} disabled />
-                    </Form.Item>
-                  </Col>
-                  <Col xs={24} md={12}>
-                    <Form.Item label={t('tasks.assignee')}>
-                      <Space.Compact style={{ width: '100%' }}>
-                        <Form.Item name="assigneeId" noStyle>
-                          <Select 
-                            placeholder={t('tasks.chooseEmployee')}
-                            style={{ flex: 1 }}
-                          >
-                            {sortedMembers.map(m => (
-                              <Option key={m.id} value={m.id}>
-                                {m.fullName} ({t(`role.${m.role.replace('ROLE_', '').toLowerCase()}`)})
-                              </Option>
-                            ))}
-                          </Select>
-                        </Form.Item>
-                        <Button 
-                          type="primary" 
-                          htmlType="button"
-                          onClick={() => {
-                            form.setFieldsValue({ assigneeId: user?.id });
-                          }}
-                        >
-                          {t('tasks.assignToMe', 'Phân công cho tôi')}
-                        </Button>
-                      </Space.Compact>
-                    </Form.Item>
-                  </Col>
-                </Row>
-
-                <Form.Item name="title" label={t('tasks.name')} rules={[{ required: true, message: t('tasks.requiredTitle') }]}>
-                  <Input disabled={isEmployee} />
-                </Form.Item>
-
-                <Form.Item name="description" label={t('tasks.desc')}>
-                  <TextArea rows={5} disabled={isEmployee} />
-                </Form.Item>
-
-                <Row gutter={16}>
-                  <Col xs={24} sm={12}>
-                    <Form.Item
-                      noStyle
-                      shouldUpdate={(prevValues, currentValues) => prevValues.assigneeId !== currentValues.assigneeId}
-                    >
-                      {({ getFieldValue }) => {
-                        return (
-                          <Form.Item 
-                            name="status" 
-                            label={t('tasks.status')} 
-                            rules={[{ required: true }]}
-                          >
+                <div style={{ 
+                  maxHeight: isFormCollapsed ? 0 : '1000px', 
+                  opacity: isFormCollapsed ? 0 : 1, 
+                  overflow: 'hidden', 
+                  transition: 'all 0.4s cubic-bezier(0.4, 0, 0.2, 1)',
+                  transformOrigin: 'top'
+                }}>
+                  <Row gutter={16}>
+                    <Col xs={24} md={12}>
+                      <Form.Item label={t('tasks.project')}>
+                        <Input value={task?.project?.name} disabled />
+                      </Form.Item>
+                    </Col>
+                    <Col xs={24} md={12}>
+                      <Form.Item label={t('tasks.assignee')}>
+                        <Space.Compact style={{ width: '100%' }}>
+                          <Form.Item name="assigneeId" noStyle rules={[{ required: true, message: t('tasks.requiredAssignee', 'Vui lòng chọn người phân công') }]}>
                             <Select 
-                              disabled={isEmployee} 
-                              style={{ width: '100%' }}
-                              onChange={(value) => {
-                                if (value === 'CLOSED') {
-                                  setTask(prev => ({ ...prev, progress: 100 }));
-                                }
-                              }}
+                              placeholder={t('tasks.chooseEmployee')}
+                              disabled={isEmployee}
+                              style={{ minWidth: 0, flex: 1 }}
                             >
-                              <Option value="NEW">{t('status.NEW')}</Option>
-                              <Option value="IN_PROGRESS">{t('status.IN_PROGRESS')}</Option>
-                              <Option value="CLOSED">{t('status.CLOSED')}</Option>
-                              <Option value="CANCELLED">{t('status.CANCELLED')}</Option>
+                              {sortedMembers.map(m => (
+                                <Option key={m.id} value={m.id}>
+                                  {m.fullName}
+                                </Option>
+                              ))}
                             </Select>
                           </Form.Item>
-                        );
-                      }}
-                    </Form.Item>
-                  </Col>
+                          <Button 
+                            type="primary" 
+                            htmlType="button"
+                            disabled={isEmployee}
+                            style={{ flexShrink: 0 }}
+                            onClick={() => {
+                              form.setFieldsValue({ assigneeId: user?.id });
+                            }}
+                          >
+                            {t('tasks.assignToMe', 'Phân công cho tôi')}
+                          </Button>
+                        </Space.Compact>
+                      </Form.Item>
+                    </Col>
+                  </Row>
+
+                  <Form.Item name="title" label={t('tasks.name')} rules={[{ required: true, message: t('tasks.requiredTitle') }]}>
+                    <Input disabled={isEmployee} />
+                  </Form.Item>
+
+                  <Form.Item name="description" label={t('tasks.desc')}>
+                    <TextArea rows={5} disabled={isEmployee} />
+                  </Form.Item>
+                </div>
+
+                <Form.Item name="priority" label={t('tasks.priority', 'Priority')} rules={[{ required: true }]}>
+                  <Select disabled={isEmployee}>
+                    <Option value="HIGH">{t('tasks.priorityHigh', 'High')}</Option>
+                    <Option value="MEDIUM">{t('tasks.priorityMedium', 'Medium')}</Option>
+                    <Option value="LOW">{t('tasks.priorityLow', 'Low')}</Option>
+                  </Select>
+                </Form.Item>
+
+                <Row gutter={16}>
+                  {!isFormCollapsed && (
+                    <Col xs={24} sm={12}>
+                      <Form.Item
+                        noStyle
+                        shouldUpdate={(prevValues, currentValues) => prevValues.assigneeId !== currentValues.assigneeId}
+                      >
+                        {({ getFieldValue }) => {
+                          return (
+                            <Form.Item 
+                              name="status" 
+                              label={t('tasks.status')} 
+                              rules={[{ required: true }]}
+                            >
+                              <Select 
+                                disabled={isEmployee} 
+                                style={{ width: '100%' }}
+                                onChange={(value) => {
+                                  if (value === 'CLOSED') {
+                                    setTask(prev => ({ ...prev, progress: 100 }));
+                                  }
+                                }}
+                              >
+                                <Option value="NEW">{t('status.NEW')}</Option>
+                                <Option value="IN_PROGRESS">{t('status.IN_PROGRESS')}</Option>
+                                <Option value="CLOSED">{t('status.CLOSED')}</Option>
+                                <Option value="CANCELLED">{t('status.CANCELLED')}</Option>
+                              </Select>
+                            </Form.Item>
+                          );
+                        }}
+                      </Form.Item>
+                    </Col>
+                  )}
                   
-                  <Col xs={24} sm={12}>
+                  <Col xs={24} sm={isFormCollapsed ? 24 : 12}>
                     <Form.Item label={t('tasks.progress', 'Progress')}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                         <Slider
                           min={0}
                           max={100}
                           value={task?.progress || 0}
-                          disabled={isEmployee && !projects.some(p => p.id === task?.project?.id)}
+                          disabled={task?.status === 'CLOSED' || (isEmployee && !projects.some(p => p.id === task?.project?.id))}
                           onChange={(val) => {
                             setTask({ ...task, progress: val });
                           }}
@@ -551,9 +601,9 @@ const EditTaskPage = () => {
                       const isUrgent = daysLeft >= 0 && daysLeft <= 3;
                       const color = isOverdue ? '#ef4444' : isUrgent ? '#f97316' : '#10b981';
                       const label = isOverdue
-                        ? `Trễ ${Math.abs(daysLeft)} ngày`
-                        : daysLeft === 0 ? 'Hôm nay là deadline!'
-                        : `Còn ${daysLeft} ngày`;
+                        ? t('tasks.overdueDays', { count: Math.abs(daysLeft), defaultValue: `Trễ ${Math.abs(daysLeft)} ngày` })
+                        : daysLeft === 0 ? t('tasks.dueToday', { defaultValue: 'Hôm nay là deadline!' })
+                        : t('tasks.daysLeft', { count: daysLeft, defaultValue: `Còn ${daysLeft} ngày` });
                       return (
                         <div style={{
                           display: 'flex',
@@ -586,101 +636,102 @@ const EditTaskPage = () => {
               </Form>
             </Card>
 
-            {/* Comments and Activities Tabs Card */}
+            {/* Submitted Reports Card */}
             <Card 
+              title={
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                  <Typography.Text strong style={{ fontSize: '16px' }}>
+                    {t('tasks.submittedReports', 'Submitted Reports')}
+                  </Typography.Text>
+                  {(!isEmployee || projects.some(p => p.id === task?.project?.id)) && (
+                    <Upload
+                      customRequest={async ({ file, onSuccess, onError }) => {
+                        const formData = new FormData();
+                        formData.append('file', file);
+                        try {
+                          const response = await api.post(`tasks/${task.id}/reports`, formData, {
+                            headers: {
+                              'Content-Type': 'multipart/form-data'
+                            }
+                          });
+                          onSuccess(response.data);
+                          message.success(t('tasks.uploadSuccess', 'Report uploaded successfully!'));
+                          const res = await taskService.getReports(task.id);
+                          setReports(res.data);
+                          
+                          const updatedTaskRes = await taskService.getTaskById(task.id);
+                          setTask(updatedTaskRes.data);
+                          
+                          // Refresh activities after upload report
+                          await fetchActivities();
+                        } catch (err) {
+                          onError(err);
+                          message.error(err.response?.data?.message || t('tasks.uploadFailed', 'Failed to upload report!'));
+                        }
+                      }}
+                      showUploadList={false}
+                    >
+                      <Button icon={<UploadOutlined />} type="primary" ghost size="small">
+                        {t('tasks.uploadReport', 'Upload')}
+                      </Button>
+                    </Upload>
+                  )}
+                </div>
+              }
               bordered={false}
               className="glass-card"
               style={{ boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.05)', borderRadius: '12px' }}
               styles={{ body: { padding: '16px 24px' } }}
             >
-              <Tabs defaultActiveKey="comments" items={tabItems} />
+              {reports.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '40px 0' }}>
+                  <Typography.Text type="secondary" italic>
+                    {t('tasks.noReports', 'No reports submitted yet')}
+                  </Typography.Text>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  {reports.map((report) => (
+                    <div 
+                      key={report.id} 
+                      style={{ 
+                        display: 'flex', 
+                        flexDirection: 'column', 
+                        padding: '12px', 
+                        background: '#f8f9fa', 
+                        borderRadius: '8px', 
+                        border: '1px solid #e9ecef' 
+                      }}
+                    >
+                      <a 
+                        href={`http://localhost:8080${report.fileUrl}`} 
+                        target="_blank" 
+                        rel="noopener noreferrer"
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: '500', marginBottom: 4 }}
+                      >
+                        <FileOutlined /> {report.fileName}
+                      </a>
+                      <span style={{ fontSize: 11, color: '#868e96', alignSelf: 'flex-end' }}>
+                        {new Date(report.uploadedAt).toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </Card>
 
           </Space>
         </Col>
 
-        {/* Right Column - Submitted Reports */}
+        {/* Right Column - Comments and Activities Tabs */}
         <Col xs={24} lg={8}>
           <Card 
-            title={
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-                <Typography.Text strong style={{ fontSize: '16px' }}>
-                  {t('tasks.submittedReports', 'Submitted Reports')}
-                </Typography.Text>
-                {(!isEmployee || projects.some(p => p.id === task?.project?.id)) && (
-                  <Upload
-                    customRequest={async ({ file, onSuccess, onError }) => {
-                      const formData = new FormData();
-                      formData.append('file', file);
-                      try {
-                        const response = await api.post(`tasks/${task.id}/report`, formData, {
-                          headers: {
-                            'Content-Type': 'multipart/form-data'
-                          }
-                        });
-                        onSuccess(response.data);
-                        message.success(t('tasks.uploadSuccess', 'Report uploaded successfully!'));
-                        const res = await taskService.getReports(task.id);
-                        setReports(res.data);
-                        
-                        const updatedTaskRes = await taskService.getTaskById(task.id);
-                        setTask(updatedTaskRes.data);
-                        
-                        // Refresh activities after upload report
-                        await fetchActivities();
-                      } catch (err) {
-                        onError(err);
-                        message.error(err.response?.data?.message || t('tasks.uploadFailed', 'Failed to upload report!'));
-                      }
-                    }}
-                    showUploadList={false}
-                  >
-                    <Button icon={<UploadOutlined />} type="primary" ghost size="small">
-                      {t('tasks.uploadReport', 'Upload')}
-                    </Button>
-                  </Upload>
-                )}
-              </div>
-            }
             bordered={false}
+            className="glass-card"
             style={{ boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.05)', borderRadius: '12px', height: '100%', display: 'flex', flexDirection: 'column' }}
-            styles={{ body: { flex: 1, overflowY: 'auto' } }}
+            styles={{ body: { flex: 1, padding: '16px 24px', overflowY: 'auto' } }}
           >
-            {reports.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '40px 0' }}>
-                <Typography.Text type="secondary" italic>
-                  {t('tasks.noReports', 'No reports submitted yet')}
-                </Typography.Text>
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                {reports.map((report) => (
-                  <div 
-                    key={report.id} 
-                    style={{ 
-                      display: 'flex', 
-                      flexDirection: 'column', 
-                      padding: '12px', 
-                      background: '#f8f9fa', 
-                      borderRadius: '8px', 
-                      border: '1px solid #e9ecef' 
-                    }}
-                  >
-                    <a 
-                      href={`http://localhost:8080${report.fileUrl}`} 
-                      target="_blank" 
-                      rel="noopener noreferrer"
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: '500', marginBottom: 4 }}
-                    >
-                      <FileOutlined /> {report.fileName}
-                    </a>
-                    <span style={{ fontSize: 11, color: '#868e96', alignSelf: 'flex-end' }}>
-                      {new Date(report.uploadedAt).toLocaleString()}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+            <Tabs defaultActiveKey="comments" items={tabItems} />
           </Card>
         </Col>
       </Row>

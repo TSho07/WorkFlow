@@ -100,7 +100,9 @@ const resources = {
         headAssignHelp: "Your Majesty can appoint Managers or Employees for this project.",
         managerAssignHelp: "Managers can add Employees to perform tasks.",
         systemUsers: "System Users",
-        projectMembers: "Project Members"
+        projectMembers: "Project Members",
+        dueDate: "Due Date",
+        selectDueDate: "Select due date..."
       },
       tasks: {
         title: "Task Management",
@@ -143,7 +145,31 @@ const resources = {
         commentDeletedSuccess: "Comment deleted successfully!",
         deleteCommentConfirm: "This comment will be permanently deleted.",
         activities: "Activity History",
-        noActivities: "No activities recorded yet."
+        noActivities: "No activities recorded yet.",
+        dueDate: "Due Date",
+        selectDueDate: "Select due date...",
+        requiredAssignee: "Please select an assignee!",
+        priority: "Priority",
+        priorityHigh: "High",
+        priorityMedium: "Medium",
+        priorityLow: "Low",
+        viewList: "View List",
+        timeline: "Timeline",
+        overdueDays: "Overdue {{count}} days",
+        dueToday: "Due today!",
+        daysLeft: "{{count}} days left"
+      },
+      activities: {
+        taskCreated: "created this task",
+        taskAssigned: "assigned this task to {{user}}",
+        taskUpdated: "updated task information",
+        statusChanged: "changed status to {{status}}",
+        assigneeChanged: "reassigned task from {{old}} to {{new}}",
+        progressUpdated: "updated progress to {{progress}}%",
+        reportUploaded: "submitted report {{file}}",
+        commentAdded: "added a comment",
+        commentUpdated: "edited a comment",
+        commentDeleted: "deleted a comment"
       },
       users: {
         title: "User Management",
@@ -301,7 +327,9 @@ const resources = {
         headAssignHelp: "Bệ hạ có thể bổ nhiệm Quản lý hoặc Nhân viên cho dự án này.",
         managerAssignHelp: "Quản lý có thể thêm Nhân viên để thực hiện công việc.",
         systemUsers: "Người dùng hệ thống",
-        projectMembers: "Thành viên dự án"
+        projectMembers: "Thành viên dự án",
+        dueDate: "Hạn chót",
+        selectDueDate: "Chọn hạn chót..."
       },
       tasks: {
         title: "Quản lý công việc",
@@ -344,7 +372,30 @@ const resources = {
         commentDeletedSuccess: "Xóa trao đổi thành công!",
         deleteCommentConfirm: "Ý kiến trao đổi này sẽ bị xóa vĩnh viễn.",
         activities: "Lịch sử hoạt động",
-        noActivities: "Chưa có lịch sử hoạt động nào."
+        noActivities: "Chưa có lịch sử hoạt động nào.",
+        dueDate: "Hạn hoàn thành",
+        selectDueDate: "Chọn hạn hoàn thành...",
+        requiredAssignee: "Vui lòng chọn người phân công!",
+        priority: "Mức độ ưu tiên",
+        priorityHigh: "Cao",
+        priorityMedium: "Trung bình",
+        priorityLow: "Thấp",
+        timeline: "Dòng thời gian",
+        overdueDays: "Trễ {{count}} ngày",
+        dueToday: "Hôm nay là deadline!",
+        daysLeft: "Còn {{count}} ngày"
+      },
+      activities: {
+        taskCreated: "đã tạo công việc này",
+        taskAssigned: "đã phân công công việc cho {{user}}",
+        taskUpdated: "đã chỉnh sửa thông tin công việc",
+        statusChanged: "đã thay đổi trạng thái thành {{status}}",
+        assigneeChanged: "đã thay đổi phân công từ {{old}} sang {{new}}",
+        progressUpdated: "đã cập nhật tiến độ thành {{progress}}%",
+        reportUploaded: "đã nộp báo cáo {{file}}",
+        commentAdded: "đã thêm ý kiến trao đổi",
+        commentUpdated: "đã chỉnh sửa ý kiến trao đổi",
+        commentDeleted: "đã xóa một ý kiến trao đổi"
       },
       users: {
         title: "Quản lý người dùng",

@@ -69,6 +69,7 @@ function App() {
             } 
           />
           <Route path="/users" element={<PrivateRoute><UsersPage /></PrivateRoute>} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Router>
     </ConfigProvider>

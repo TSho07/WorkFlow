@@ -666,6 +666,12 @@ const DashboardPage = () => {
   const isEmployee = currentUser?.role === 'ROLE_EMPLOYEE';
 
   useEffect(() => {
+    const user = authService.getCurrentUser();
+    if (user?.role === 'ROLE_ADMIN') {
+      navigate('/users', { replace: true });
+      return;
+    }
+
     const loadDashboardData = async () => {
       setLoading(true);
       try {

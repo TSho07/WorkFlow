@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Table, Button, Modal, Form, Input, Select, message, Space, Popconfirm, Tag, Typography, Transfer, Progress, Tooltip } from 'antd';
+import { Table, Button, Modal, Form, Input, Select, message, Space, Popconfirm, Tag, Typography, Transfer, Progress, Tooltip, DatePicker } from 'antd';
 import { ProjectOutlined, PlusOutlined, EditOutlined, DeleteOutlined, SearchOutlined, TeamOutlined, EyeOutlined, PieChartOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
+import dayjs from 'dayjs';
 import projectService from '../services/project.service';
 import userService from '../services/user.service';
 import authService from '../services/auth.service';
@@ -101,7 +102,10 @@ const ProjectsPage = () => {
   const showModal = (project = null) => {
     setEditingProject(project);
     if (project) {
-      form.setFieldsValue(project);
+      form.setFieldsValue({
+        ...project,
+        dueDate: project.dueDate ? dayjs(project.dueDate) : null
+      });
     } else {
       form.resetFields();
     }
@@ -191,11 +195,16 @@ const ProjectsPage = () => {
 
   const onFinish = async (values) => {
     try {
+      const payload = { ...values };
+      if (payload.dueDate) {
+        payload.dueDate = payload.dueDate.format('YYYY-MM-DD');
+      }
+
       if (editingProject) {
-        await projectService.updateProject(editingProject.id, values);
+        await projectService.updateProject(editingProject.id, payload);
         message.success(t('projects.projectUpdatedSuccess'));
       } else {
-        await projectService.createProject(values);
+        await projectService.createProject(payload);
         message.success(t('projects.projectCreatedSuccess'));
       }
       setIsModalVisible(false);
@@ -235,6 +244,29 @@ const ProjectsPage = () => {
       dataIndex: ['createdBy', 'fullName'],
       key: 'creator',
       render: (text) => <Tag color="geekblue">{text || t('common.system', 'System')}</Tag>,
+    },
+    {
+      title: t('projects.dueDate', 'Hạn chót'),
+      dataIndex: 'dueDate',
+      key: 'dueDate',
+      render: (dueDate, record) => {
+        if (!dueDate) return <span style={{ color: '#94a3b8', fontSize: 12 }}>—</span>;
+        if (record.status === 'COMPLETED' || record.status === 'CANCELLED') {
+          return <Tag style={{ fontSize: 11 }}>{dayjs(dueDate).format('DD/MM/YYYY')}</Tag>;
+        }
+        const daysLeft = dayjs(dueDate).diff(dayjs(), 'day');
+        const isOverdue = daysLeft < 0;
+        const isUrgent = daysLeft >= 0 && daysLeft <= 3;
+        const color = isOverdue ? 'red' : isUrgent ? 'orange' : 'green';
+        const label = isOverdue ? `Trễ ${Math.abs(daysLeft)}n` : daysLeft === 0 ? 'Hôm nay!' : `+${daysLeft}n`;
+        return (
+          <Tooltip title={`Hạn chót: ${dayjs(dueDate).format('DD/MM/YYYY')}`}>
+            <Tag color={color} style={{ fontSize: 11, fontWeight: 600, cursor: 'default' }}>
+              {dayjs(dueDate).format('DD/MM')} · {label}
+            </Tag>
+          </Tooltip>
+        );
+      }
     },
     {
       title: t('projects.status'),
@@ -375,6 +407,13 @@ const ProjectsPage = () => {
           </Form.Item>
           <Form.Item name="description" label={t('projects.desc')}>
             <TextArea rows={4} />
+          </Form.Item>
+          <Form.Item name="dueDate" label={t('projects.dueDate', 'Hạn chót')}>
+            <DatePicker 
+              style={{ width: '100%' }} 
+              format="DD/MM/YYYY" 
+              placeholder={t('projects.selectDueDate', 'Chọn hạn chót...')} 
+            />
           </Form.Item>
           <Form.Item name="status" label={t('projects.status')} rules={[{ required: true }]}>
             <Select>

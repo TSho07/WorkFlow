@@ -44,7 +44,10 @@ const MainLayout = ({ children }) => {
   const isAdmin = user?.role === 'ROLE_ADMIN';
 
   const menuItems = items.filter(item => {
-    if (isAdmin && (item.key === '/projects' || item.key === '/tasks')) {
+    if (isAdmin && (item.key === '/' || item.key === '/projects' || item.key === '/tasks')) {
+      return false;
+    }
+    if (!isAdmin && item.key === '/users') {
       return false;
     }
     return true;

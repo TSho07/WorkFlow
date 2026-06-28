@@ -30,7 +30,11 @@ const LoginPage = () => {
         setMfaUsername(response.username);
       } else {
         message.success(t('common.loginSuccess'));
-        navigate('/');
+        if (response.role === 'ROLE_ADMIN') {
+          navigate('/users');
+        } else {
+          navigate('/');
+        }
       }
     } catch (error) {
       const backendMsg = error.response?.data?.message;
@@ -50,9 +54,13 @@ const LoginPage = () => {
     setLoading(true);
     setLoginError('');
     try {
-      await authService.verify2FA(mfaUsername, values.code);
+      const response = await authService.verify2FA(mfaUsername, values.code);
       message.success(t('common.loginSuccess'));
-      navigate('/');
+      if (response.role === 'ROLE_ADMIN') {
+        navigate('/users');
+      } else {
+        navigate('/');
+      }
     } catch (error) {
       const backendMsg = error.response?.data?.message;
       setLoginError(backendMsg || t('twoFactor.invalidCode'));

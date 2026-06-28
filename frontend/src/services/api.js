@@ -27,7 +27,7 @@ api.interceptors.response.use(
 
     // Chỉ xử lý "hết phiên" khi KHÔNG phải request đăng nhập
     // và người dùng đang thực sự đã đăng nhập (có token trong localStorage)
-    if (!isLoginRequest && error.response && (error.response.status === 401 || error.response.status === 403)) {
+    if (!isLoginRequest && error.response && error.response.status === 401) {
       const user = JSON.parse(localStorage.getItem('user'));
       if (user && user.token) {
         localStorage.removeItem('user');

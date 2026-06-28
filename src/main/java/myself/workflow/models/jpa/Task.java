@@ -40,6 +40,9 @@ public class Task {
 
     private LocalDateTime createdAt;
 
+    @Column(nullable = false, columnDefinition = "varchar(255) default 'MEDIUM'")
+    private String priority = "MEDIUM";
+
     public Task() {}
 
     public Long getId() { return id; }
@@ -71,4 +74,7 @@ public class Task {
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+
+    public String getPriority() { return priority; }
+    public void setPriority(String priority) { this.priority = priority; }
 }

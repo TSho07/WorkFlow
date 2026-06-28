@@ -87,6 +87,7 @@ const TasksPage = () => {
         title: values.title,
         description: values.description,
         status: values.status || 'NEW',
+        priority: values.priority || 'MEDIUM',
         assignee: values.assigneeId ? { id: values.assigneeId } : null,
         dueDate: values.dueDate ? values.dueDate.format('YYYY-MM-DD') : null,
       };
@@ -203,6 +204,26 @@ const TasksPage = () => {
         );
       }
     },
+    { 
+      title: t('tasks.priority', 'Priority'), 
+      dataIndex: 'priority', 
+      key: 'priority',
+      filters: [
+        { text: 'HIGH', value: 'HIGH' },
+        { text: 'MEDIUM', value: 'MEDIUM' },
+        { text: 'LOW', value: 'LOW' },
+      ],
+      onFilter: (value, record) => record.priority === value,
+      render: (priority) => {
+        const val = priority || 'MEDIUM';
+        let color = 'orange';
+        let text = t('tasks.priorityMedium', 'Medium');
+        if (val === 'HIGH') { color = 'red'; text = t('tasks.priorityHigh', 'High'); }
+        if (val === 'MEDIUM') { color = 'orange'; text = t('tasks.priorityMedium', 'Medium'); }
+        if (val === 'LOW') { color = 'green'; text = t('tasks.priorityLow', 'Low'); }
+        return <Tag color={color}>{text}</Tag>;
+      }
+    },
     {
       title: t('common.action'),
       key: 'action',
@@ -241,7 +262,7 @@ const TasksPage = () => {
               {
                 value: 'timeline',
                 icon: <FieldTimeOutlined />,
-                label: t('tasks.viewTimeline', 'Dòng thời gian')
+                label: t('tasks.timeline', 'Timeline')
               }
             ]}
           />
@@ -303,15 +324,15 @@ const TasksPage = () => {
 
                      return (
                        <Space.Compact style={{ width: '100%' }}>
-                         <Form.Item name="assigneeId" noStyle>
+                         <Form.Item name="assigneeId" noStyle rules={[{ required: true, message: t('tasks.requiredAssignee', 'Vui lòng chọn người phân công') }]}>
                            <Select 
                              placeholder={t('tasks.chooseEmployee')}
-                             disabled={(!projectId && !editingTask)}
-                             style={{ flex: 1 }}
+                             disabled={isEmployee || (!projectId && !editingTask)}
+                             style={{ minWidth: 0, flex: 1 }}
                            >
                              {sortedMembers.map(m => (
                                <Option key={m.id} value={m.id}>
-                                 {m.fullName} ({t(`role.${m.role.replace('ROLE_', '').toLowerCase()}`)})
+                                 {m.fullName}
                                </Option>
                              ))}
                            </Select>
@@ -319,7 +340,8 @@ const TasksPage = () => {
                          <Button 
                            type="primary" 
                            htmlType="button"
-                           disabled={(!projectId && !editingTask)}
+                           disabled={isEmployee || (!projectId && !editingTask)}
+                           style={{ flexShrink: 0 }}
                            onClick={() => {
                              form.setFieldsValue({ assigneeId: user?.id });
                            }}
@@ -339,6 +361,14 @@ const TasksPage = () => {
           </Form.Item>
           <Form.Item name="description" label={t('tasks.desc')}>
             <TextArea rows={4} disabled={isEmployee} />
+          </Form.Item>
+          
+          <Form.Item name="priority" label={t('tasks.priority', 'Priority')} rules={[{ required: true }]} initialValue="MEDIUM">
+            <Select disabled={isEmployee}>
+              <Option value="HIGH">{t('tasks.priorityHigh', 'High')}</Option>
+              <Option value="MEDIUM">{t('tasks.priorityMedium', 'Medium')}</Option>
+              <Option value="LOW">{t('tasks.priorityLow', 'Low')}</Option>
+            </Select>
           </Form.Item>
 
           {!isEmployee && (
