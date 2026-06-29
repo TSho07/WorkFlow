@@ -504,15 +504,47 @@ const EditTaskPage = () => {
                     <TextArea rows={5} disabled={isEmployee} />
                   </Form.Item>
                 </div>
-
-                <Form.Item name="priority" label={t('tasks.priority', 'Priority')} rules={[{ required: true }]}>
-                  <Select disabled={isEmployee}>
-                    <Option value="HIGH">{t('tasks.priorityHigh', 'High')}</Option>
-                    <Option value="MEDIUM">{t('tasks.priorityMedium', 'Medium')}</Option>
-                    <Option value="LOW">{t('tasks.priorityLow', 'Low')}</Option>
-                  </Select>
-                </Form.Item>
-
+                <Row gutter={16}>
+                  <Col xs={24} md={12}>
+                    <Form.Item name="priority"  label={t('tasks.priority', 'Priority')} rules={[{ required: true }]}>
+                      <Select disabled={isEmployee}>
+                        <Option value="HIGH">{t('tasks.priorityHigh', 'High')}</Option>
+                        <Option value="MEDIUM">{t('tasks.priorityMedium', 'Medium')}</Option>
+                        <Option value="LOW">{t('tasks.priorityLow', 'Low')}</Option>
+                      </Select>
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} sm={12}>
+                    <Form.Item label={t('tasks.progress', 'Progress')}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <Slider
+                          min={0}
+                          max={100}
+                          value={task?.progress || 0}
+                          disabled={task?.status === 'CLOSED' || (isEmployee && !projects.some(p => p.id === task?.project?.id))}
+                          onChange={(val) => {
+                            setTask({ ...task, progress: val });
+                          }}
+                          onAfterChange={async (val) => {
+                            try {
+                              await taskService.updateProgress(task.id, val);
+                              message.success(t('tasks.progressUpdatedSuccess', 'Progress updated successfully!'));
+                              // Refresh activities after progress update
+                              await fetchActivities();
+                            } catch (error) {
+                              message.error(error.response?.data?.message || t('common.error'));
+                              setTask(prev => ({ ...prev, progress: task.progress }));
+                            }
+                          }}
+                          style={{ flex: 1 }}
+                        />
+                        <span style={{ fontSize: '14px', fontWeight: 'bold', minWidth: '40px', textAlign: 'right' }}>
+                          {task?.progress || 0}%
+                        </span>
+                      </div>
+                    </Form.Item>
+                  </Col>
+                </Row>
                 <Row gutter={16}>
                   {!isFormCollapsed && (
                     <Col xs={24} sm={12}>
@@ -547,37 +579,6 @@ const EditTaskPage = () => {
                       </Form.Item>
                     </Col>
                   )}
-                  
-                  <Col xs={24} sm={isFormCollapsed ? 24 : 12}>
-                    <Form.Item label={t('tasks.progress', 'Progress')}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        <Slider
-                          min={0}
-                          max={100}
-                          value={task?.progress || 0}
-                          disabled={task?.status === 'CLOSED' || (isEmployee && !projects.some(p => p.id === task?.project?.id))}
-                          onChange={(val) => {
-                            setTask({ ...task, progress: val });
-                          }}
-                          onAfterChange={async (val) => {
-                            try {
-                              await taskService.updateProgress(task.id, val);
-                              message.success(t('tasks.progressUpdatedSuccess', 'Progress updated successfully!'));
-                              // Refresh activities after progress update
-                              await fetchActivities();
-                            } catch (error) {
-                              message.error(error.response?.data?.message || t('common.error'));
-                              setTask(prev => ({ ...prev, progress: task.progress }));
-                            }
-                          }}
-                          style={{ flex: 1 }}
-                        />
-                        <span style={{ fontSize: '14px', fontWeight: 'bold', minWidth: '40px', textAlign: 'right' }}>
-                          {task?.progress || 0}%
-                        </span>
-                      </div>
-                    </Form.Item>
-                  </Col>
                 </Row>
 
                 <Row gutter={16}>

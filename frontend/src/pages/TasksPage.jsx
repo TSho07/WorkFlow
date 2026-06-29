@@ -108,7 +108,7 @@ const TasksPage = () => {
 
   const columns = [
     { title: 'No.', key: 'index', render: (_, __, i) => i + 1, width: 60 },
-    { title: t('tasks.name'), dataIndex: 'title', key: 'title', render: (text) => <strong>{text}</strong> },
+    { title: t('tasks.name'), dataIndex: 'title', key: 'title', render: (text) => <strong>{text}</strong>, width:180 },
     { 
       title: t('tasks.project'), 
       dataIndex: ['project', 'name'], 
@@ -116,6 +116,7 @@ const TasksPage = () => {
       filters: projects.map(p => ({ text: p.name, value: p.name })),
       onFilter: (value, record) => record.project?.name === value,
       filterSearch: true,
+      width:120
     },
     { 
       title: t('tasks.assignee'), 
@@ -130,7 +131,8 @@ const TasksPage = () => {
         return record.assignee?.fullName === value;
       },
       filterSearch: true,
-      render: (text) => text || <Tag color="default">{t('tasks.unassigned')}</Tag> 
+      render: (text) => text || <Tag color="default">{t('tasks.unassigned')}</Tag> ,
+      width: 170
     },
     {
       title: t('tasks.progress', 'Progress'),
