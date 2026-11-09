@@ -1,21 +1,25 @@
 import React, { useState, useEffect } from 'react';
 import { Table, Button, Modal, Form, Input, Select, message, Space, Popconfirm, Tag, Typography, Transfer, Progress, Tooltip, DatePicker } from 'antd';
-import { ProjectOutlined, PlusOutlined, EditOutlined, DeleteOutlined, SearchOutlined, TeamOutlined, EyeOutlined, PieChartOutlined } from '@ant-design/icons';
+import { PlusOutlined, SearchOutlined, TeamOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import dayjs from 'dayjs';
 import projectService from '../services/project.service';
 import userService from '../services/user.service';
 import authService from '../services/auth.service';
+import PageHeader from '../components/ui/PageHeader';
+import { StatusBadge } from '../components/ui/StatusBadge';
+import EmptyState from '../components/ui/EmptyState';
 
 const { TextArea } = Input;
 const { Option } = Select;
-const { Title } = Typography;
+const { Title, Text } = Typography;
 
 const ProjectsPage = () => {
   const { t } = useTranslation();
   const [projects, setProjects] = useState([]);
   const [filteredProjects, setFilteredProjects] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [isMemberModalVisible, setIsMemberModalVisible] = useState(false);
   const [editingProject, setEditingProject] = useState(null);
@@ -37,15 +41,13 @@ const ProjectsPage = () => {
     setLoading(true);
     try {
       const response = await projectService.getAllProjects();
-      
-      // SẮP XẾP DỰ ÁN: ACTIVE > SUSPENDED > CANCELLED > COMPLETED
       const statusOrder = { 'ACTIVE': 0, 'SUSPENDED': 1, 'CANCELLED': 2, 'COMPLETED': 3 };
       const sorted = response.data.sort((a, b) => (statusOrder[a.status] ?? 99) - (statusOrder[b.status] ?? 99));
       
       setProjects(sorted);
       setFilteredProjects(sorted);
-    } catch (error) {
-      message.error(t('projects.loadFailed', 'Could not load project list'));
+    } catch {
+      message.error(t('projects.loadFailed', 'Không thể tải danh sách dự án'));
     } finally {
       setLoading(false);
     }
@@ -54,7 +56,6 @@ const ProjectsPage = () => {
   const fetchAllUsers = async () => {
     try {
       const response = await userService.getAllUsers();
-      // CHẶN ADMIN: Không cho phép add Admin vào dự án
       const filtered = response.data.filter(u => u.role !== 'ROLE_ADMIN');
 
       const formattedUsers = filtered.map(u => ({
@@ -64,13 +65,12 @@ const ProjectsPage = () => {
         role: u.role,
       }));
 
-      // SẮP XẾP: Trưởng phòng > Quản lý > Nhân viên
       const roleOrder = { 'ROLE_HEAD': 0, 'ROLE_MANAGER': 1, 'ROLE_EMPLOYEE': 2 };
       formattedUsers.sort((a, b) => roleOrder[a.role] - roleOrder[b.role]);
 
       setAllUsers(formattedUsers);
-    } catch (error) {
-      console.error('Could not load user list');
+    } catch {
+      // Silently ignore
     }
   };
 
@@ -78,8 +78,8 @@ const ProjectsPage = () => {
     try {
       const response = await projectService.getBusyUsers();
       setBusyUserIds(response.data);
-    } catch (error) {
-      console.error('Could not load busy users list');
+    } catch {
+      // Silently ignore
     }
   };
 
@@ -116,7 +116,6 @@ const ProjectsPage = () => {
     setEditingProject(project);
     const memberIds = project.members.map(m => m.id.toString());
     
-    // Sắp xếp memberIds theo thứ tự role trong allUsers
     const sortedMemberIds = [...memberIds].sort((a, b) => {
       const indexA = allUsers.findIndex(u => u.key === a);
       const indexB = allUsers.findIndex(u => u.key === b);
@@ -134,8 +133,8 @@ const ProjectsPage = () => {
       const res = await projectService.getProjectReport(projectId);
       setProjectReport(res.data);
       setIsReportModalVisible(true);
-    } catch (err) {
-      message.error(t('projects.reportLoadFailed', 'Could not load project report'));
+    } catch {
+      message.error(t('projects.reportLoadFailed', 'Không thể tải báo cáo dự án'));
     } finally {
       setLoading(false);
     }
@@ -157,13 +156,12 @@ const ProjectsPage = () => {
       const toAdd = targetKeys.filter(id => !currentMemberIds.includes(id));
       const toRemove = currentMemberIds.filter(id => !targetKeys.includes(id));
 
-      // KIỂM TRA QUYỀN TẠI FRONTEND: Manager chỉ được động vào Employee
       if (isManager) {
         const tryingToTouchManager = editingProject.members.some(m => 
           m.role !== 'ROLE_EMPLOYEE' && toRemove.includes(m.id.toString())
         );
         if (tryingToTouchManager) {
-          message.error(t('projects.managerOnlyEmployee', 'Error: Managers are only allowed to manage Employees!'));
+          message.error(t('projects.managerOnlyEmployee', 'Lỗi: Quản lý chỉ được phép quản lý Nhân viên!'));
           setLoading(false);
           return;
         }
@@ -176,7 +174,7 @@ const ProjectsPage = () => {
         await projectService.removeMember(editingProject.id, userId);
       }
 
-      message.success(t('projects.memberUpdatedSuccess', 'Members updated successfully!'));
+      message.success(t('projects.memberUpdatedSuccess', 'Cập nhật thành viên thành công!'));
       setIsMemberModalVisible(false);
       fetchProjects();
     } catch (error) {
@@ -194,6 +192,7 @@ const ProjectsPage = () => {
   };
 
   const onFinish = async (values) => {
+    setSubmitting(true);
     try {
       const payload = { ...values };
       if (payload.dueDate) {
@@ -213,57 +212,70 @@ const ProjectsPage = () => {
       fetchProjects();
     } catch (error) {
       message.error(error.response?.data?.message || t('common.error'));
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleDelete = async (id) => {
     try {
       await projectService.deleteProject(id);
-      message.success(t('projects.projectDeletedSuccess', 'Project deleted successfully!'));
+      message.success(t('projects.projectDeletedSuccess', 'Xóa dự án thành công!'));
       fetchProjects();
     } catch (error) {
-      message.error(error.response?.data?.message || t('projects.deleteFailed', 'Could not delete project'));
+      message.error(error.response?.data?.message || t('projects.deleteFailed', 'Không thể xóa dự án'));
     }
   };
 
   const columns = [
     {
-      title: 'No.',
+      title: '#',
       key: 'index',
-      render: (text, record, index) => index + 1,
-      width: 60,
+      render: (_, __, index) => <span style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: 12 }}>{index + 1}</span>,
+      width: 52,
     },
     {
       title: t('projects.name'),
       dataIndex: 'name',
       key: 'name',
-      render: (text) => <strong>{text}</strong>,
+      render: (text, record) => (
+        <div>
+          <span style={{ fontWeight: 500, color: 'var(--text-primary)', fontSize: 13 }}>{text}</span>
+          {record.description && (
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2, maxWidth: 340, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {record.description}
+            </div>
+          )}
+        </div>
+      ),
     },
     {
       title: t('projects.createdBy'),
       dataIndex: ['createdBy', 'fullName'],
       key: 'creator',
-      render: (text) => <Tag color="geekblue">{text || t('common.system', 'System')}</Tag>,
+      width: 160,
+      render: (text) => <span style={{ color: 'var(--text-secondary)', fontSize: 13 }}>{text || t('common.system', 'System')}</span>,
     },
     {
       title: t('projects.dueDate', 'Hạn chót'),
       dataIndex: 'dueDate',
       key: 'dueDate',
+      width: 145,
       render: (dueDate, record) => {
-        if (!dueDate) return <span style={{ color: '#94a3b8', fontSize: 12 }}>—</span>;
+        if (!dueDate) return <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>—</span>;
         if (record.status === 'COMPLETED' || record.status === 'CANCELLED') {
-          return <Tag style={{ fontSize: 11 }}>{dayjs(dueDate).format('DD/MM/YYYY')}</Tag>;
+          return <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>{dayjs(dueDate).format('DD/MM/YYYY')}</span>;
         }
         const daysLeft = dayjs(dueDate).diff(dayjs(), 'day');
         const isOverdue = daysLeft < 0;
         const isUrgent = daysLeft >= 0 && daysLeft <= 3;
-        const color = isOverdue ? 'red' : isUrgent ? 'orange' : 'green';
-        const label = isOverdue ? `Trễ ${Math.abs(daysLeft)}n` : daysLeft === 0 ? 'Hôm nay!' : `+${daysLeft}n`;
+        const textColor = isOverdue ? 'var(--status-danger)' : isUrgent ? 'var(--status-warning)' : 'var(--text-secondary)';
+        const label = isOverdue ? `Trễ ${Math.abs(daysLeft)}n` : daysLeft === 0 ? 'Hôm nay' : `+${daysLeft}n`;
         return (
           <Tooltip title={`Hạn chót: ${dayjs(dueDate).format('DD/MM/YYYY')}`}>
-            <Tag color={color} style={{ fontSize: 11, fontWeight: 600, cursor: 'default' }}>
-              {dayjs(dueDate).format('DD/MM')} · {label}
-            </Tag>
+            <span style={{ fontSize: 12, fontWeight: 500, fontFamily: 'var(--font-mono)', color: textColor }}>
+              {dayjs(dueDate).format('DD/MM')} ({label})
+            </span>
           </Tooltip>
         );
       }
@@ -272,26 +284,30 @@ const ProjectsPage = () => {
       title: t('projects.status'),
       dataIndex: 'status',
       key: 'status',
-      render: (status, record) => {
-        let color = 'blue';
-        if (status === 'COMPLETED') color = 'green';
-        if (status === 'CANCELLED') color = 'red';
-        if (status === 'SUSPENDED') color = 'orange';
-        return (
-          <div>
-            <Tag color={color}>{t(`status.${status}`)}</Tag>
-            {record.reason && (
-              <div style={{ fontSize: '12px', color: '#ff4d4f', marginTop: '4px', fontStyle: 'italic' }}>
-                {t('projects.reason')}: {record.reason}
-              </div>
-            )}
-          </div>
-        );
-      },
+      width: 155,
+      filters: [
+        { text: t('status.ACTIVE'), value: 'ACTIVE' },
+        { text: t('status.COMPLETED'), value: 'COMPLETED' },
+        { text: t('status.SUSPENDED'), value: 'SUSPENDED' },
+        { text: t('status.CANCELLED'), value: 'CANCELLED' },
+      ],
+      onFilter: (value, record) => record.status === value,
+      render: (status, record) => (
+        <div>
+          <StatusBadge status={status} />
+          {record.reason && (
+            <div style={{ fontSize: 11, color: 'var(--status-danger)', marginTop: 3 }}>
+              {record.reason}
+            </div>
+          )}
+        </div>
+      ),
     },
     {
       title: t('projects.members'),
       key: 'members_count',
+      width: 110,
+      align: 'center',
       render: (_, record) => {
         const isMember = record.members?.some(m => m.id === user?.id);
         const canViewMembers = isAdmin || isHead || isMember;
@@ -300,69 +316,63 @@ const ProjectsPage = () => {
 
         if (canViewMembers) {
           const tooltipTitle = canManageMembers 
-            ? t('projects.manageMembers', 'Manage Members') 
-            : t('projects.viewMembers', 'View Members');
+            ? t('projects.manageMembers', 'Quản lý thành viên') 
+            : t('projects.viewMembers', 'Xem thành viên');
           return (
             <Tooltip title={tooltipTitle}>
-              <Tag 
-                icon={<TeamOutlined />} 
-                color="blue" 
-                style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', transition: 'all 0.2s' }}
+              <Button
+                size="small"
+                className="row-action-btn"
+                icon={<TeamOutlined style={{ fontSize: 12 }} />}
                 onClick={() => showMemberModal(record)}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = 'scale(1.08)';
-                  e.currentTarget.style.boxShadow = '0 2px 8px rgba(24, 144, 255, 0.35)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = 'scale(1)';
-                  e.currentTarget.style.boxShadow = 'none';
-                }}
               >
                 {record.members?.length || 0}
-              </Tag>
+              </Button>
             </Tooltip>
           );
         }
-        return <Tag icon={<TeamOutlined />} color="default">{record.members?.length || 0}</Tag>;
+        return <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>{record.members?.length || 0}</span>;
       },
     },
     {
-      title: t('common.action'),
+      title: '',
       key: 'action',
+      width: 210,
+      align: 'right',
       render: (_, record) => {
-        const isCreator = record.createdBy?.id === user?.id;
-        
         const canEdit = !isAdmin && isHead;
         const canDelete = !isAdmin && isHead;
-        const isManagerMember = record.members.some(m => m.id === user?.id && m.role === 'ROLE_MANAGER');
+        const isManagerMember = record.members?.some(m => m.id === user?.id && m.role === 'ROLE_MANAGER');
         const canViewReport = !isAdmin && (isHead || isManagerMember);
 
         return (
-          <Space size="middle">
+          <Space size={6}>
             {canEdit ? (
-              <Button type="link" icon={<EditOutlined />} onClick={() => showModal(record)}>{t('common.edit')}</Button>
+              <Button size="small" className="row-action-btn" onClick={() => showModal(record)}>
+                {t('common.edit')}
+              </Button>
             ) : (
-              <Button type="link" icon={<EyeOutlined />} onClick={() => showModal(record)}>{t('common.view', 'View')}</Button>
+              <Button size="small" className="row-action-btn" onClick={() => showModal(record)}>
+                {t('common.view', 'Xem')}
+              </Button>
             )}
             {canViewReport && (
-              <Button 
-                type="link" 
-                icon={<PieChartOutlined />} 
-                onClick={() => showReportModal(record.id)}
-              >
-                {t('projects.report', 'Report')}
+              <Button size="small" className="row-action-btn" onClick={() => showReportModal(record.id)}>
+                {t('projects.report', 'Báo cáo')}
               </Button>
             )}
             {canDelete && (
               <Popconfirm
-                title={t('projects.deleteTitle', 'Delete Project')}
-                description={t('projects.deleteConfirm', 'Are you sure you want to delete this project?')}
+                title={t('projects.deleteTitle', 'Xóa dự án')}
+                description={t('projects.deleteConfirm', 'Bạn có chắc chắn muốn xóa dự án này không?')}
                 onConfirm={() => handleDelete(record.id)}
                 okText={t('common.delete')}
                 cancelText={t('common.cancel')}
                 okButtonProps={{ danger: true }}
               >
-                <Button type="link" danger icon={<DeleteOutlined />}>{t('common.delete')}</Button>
+                <Button size="small" className="row-action-btn row-action-btn-danger">
+                  {t('common.delete')}
+                </Button>
               </Popconfirm>
             )}
           </Space>
@@ -372,41 +382,67 @@ const ProjectsPage = () => {
   ];
 
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-        <Title level={2}>{t('projects.title')}</Title>
-        <Space>
-          <Input
-            placeholder={t('projects.searchPlaceholder', 'Search projects...')}
-            prefix={<SearchOutlined />}
-            onChange={(e) => onSearch(e.target.value)}
-            style={{ width: 300 }}
-            allowClear
-          />
-          {isHead && (
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => showModal()}>
-              {t('projects.addNew')}
-            </Button>
-          )}
-        </Space>
-      </div>
+    <section aria-label={t('projects.title')}>
+      <PageHeader
+        title={t('projects.title')}
+        subtitle="Quản lý danh sách dự án, thành viên và báo cáo tiến độ"
+        badge={
+          <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', background: 'var(--bg-subtle)', padding: '1px 7px', borderRadius: 4, border: '1px solid var(--border-default)' }}>
+            {filteredProjects.length}
+          </span>
+        }
+        extra={
+          <>
+            <Input
+              placeholder={t('projects.searchPlaceholder', 'Tìm kiếm dự án...')}
+              prefix={<SearchOutlined style={{ color: 'var(--text-muted)' }} />}
+              onChange={(e) => onSearch(e.target.value)}
+              style={{ width: 240 }}
+              allowClear
+              aria-label={t('projects.searchPlaceholder')}
+            />
+            {isHead && (
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => showModal()}>
+                {t('projects.addNew')}
+              </Button>
+            )}
+          </>
+        }
+      />
 
-      <Table columns={columns} dataSource={filteredProjects} rowKey="id" loading={loading} />
+      <Table
+        columns={columns}
+        dataSource={filteredProjects}
+        rowKey="id"
+        loading={loading}
+        pagination={{ pageSize: 10, showSizeChanger: true }}
+        locale={{
+          emptyText: (
+            <EmptyState
+              title="Chưa có dự án nào"
+              description="Thử thay đổi từ khóa tìm kiếm hoặc tạo dự án mới."
+              actionLabel={isHead ? t('projects.addNew') : undefined}
+              onAction={isHead ? () => showModal() : undefined}
+            />
+          ),
+        }}
+      />
 
       <Modal 
-        title={editingProject ? (isHead ? t('projects.editProject') : t('projects.projectDetails', 'Project Details')) : t('projects.addNew')} 
+        title={editingProject ? (isHead ? t('projects.editProject') : t('projects.projectDetails', 'Chi tiết dự án')) : t('projects.addNew')} 
         open={isModalVisible} 
         onCancel={handleCancel} 
         footer={(!isHead && editingProject) ? [
           <Button key="close" onClick={handleCancel}>{t('common.close')}</Button>
         ] : null}
+        destroyOnClose
       >
-        <Form form={form} layout="vertical" onFinish={onFinish} initialValues={{ status: 'ACTIVE' }} disabled={!isHead && !!editingProject}>
-          <Form.Item name="name" label={t('projects.name')} rules={[{ required: true, message: t('projects.requiredName', 'Please input project name!') }]}>
-            <Input />
+        <Form form={form} layout="vertical" onFinish={onFinish} initialValues={{ status: 'ACTIVE' }} disabled={!isHead && !!editingProject} style={{ marginTop: 16 }}>
+          <Form.Item name="name" label={t('projects.name')} rules={[{ required: true, message: t('projects.requiredName', 'Vui lòng nhập tên dự án!') }]}>
+            <Input placeholder="Nhập tên dự án..." />
           </Form.Item>
           <Form.Item name="description" label={t('projects.desc')}>
-            <TextArea rows={4} />
+            <TextArea rows={3} placeholder="Mô tả mục tiêu và phạm vi dự án..." />
           </Form.Item>
           <Form.Item name="dueDate" label={t('projects.dueDate', 'Hạn chót')}>
             <DatePicker 
@@ -428,16 +464,18 @@ const ProjectsPage = () => {
             <Form.Item 
               name="reason" 
               label={t('projects.reason')} 
-              rules={[{ required: true, message: t('projects.requiredReason', 'Please input reason!') }]}
+              rules={[{ required: true, message: t('projects.requiredReason', 'Vui lòng nhập lý do!') }]}
             >
-              <TextArea rows={3} placeholder={t('projects.reasonPlaceholder', 'Enter reason for status change...')} />
+              <TextArea rows={2} placeholder={t('projects.reasonPlaceholder', 'Nhập lý do tạm dừng hoặc hủy dự án...')} />
             </Form.Item>
           )}
           {isHead && (
-            <Form.Item>
+            <Form.Item style={{ marginBottom: 0, marginTop: 20 }}>
               <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
                 <Button onClick={handleCancel}>{t('common.cancel')}</Button>
-                <Button type="primary" htmlType="submit">{t('common.confirm')}</Button>
+                <Button type="primary" htmlType="submit" loading={submitting}>
+                  {editingProject ? t('common.save', 'Lưu thay đổi') : t('projects.addNew')}
+                </Button>
               </Space>
             </Form.Item>
           )}
@@ -449,25 +487,25 @@ const ProjectsPage = () => {
         open={isMemberModalVisible}
         onCancel={handleCancel}
         onOk={saveMembers}
-        width={700}
-        okText={t('common.save')}
+        confirmLoading={loading}
+        width={680}
+        okText={t('common.save', 'Lưu thành viên')}
         cancelText={t('common.close')}
         footer={(isAdmin || editingProject?.status === 'COMPLETED' || (!isHead && !editingProject?.members?.some(m => m.id === user?.id && m.role === 'ROLE_MANAGER'))) ? [
           <Button key="close" onClick={handleCancel}>{t('common.close')}</Button>
         ] : undefined}
       >
-        <div style={{ marginBottom: 20 }}>
-          <Typography.Text type="secondary">
+        <div style={{ marginBottom: 14 }}>
+          <Text type="secondary" style={{ fontSize: 13 }}>
             {editingProject?.status === 'COMPLETED' 
-              ? t('projects.completedNoEdit', 'Project is COMPLETED, member list cannot be modified.') 
-              : (isHead ? t('projects.headAssignHelp', 'Your Majesty can appoint Managers or Employees for this project.') : t('projects.managerAssignHelp', 'Managers can add Employees to perform tasks.'))}
-          </Typography.Text>
+              ? t('projects.completedNoEdit', 'Dự án đã HOÀN THÀNH, không thể thay đổi danh sách thành viên.') 
+              : (isHead ? t('projects.headAssignHelp', 'Trưởng phòng có thể bổ nhiệm Quản lý hoặc Nhân viên vào dự án này.') : t('projects.managerAssignHelp', 'Quản lý có thể thêm hoặc bớt Nhân viên thực hiện công việc.'))}
+          </Text>
         </div>
         <Transfer
           dataSource={allUsers.map(u => {
             const isCreator = u.key === editingProject?.createdBy?.id?.toString();
             const isBusyElsewhere = busyUserIds.includes(parseInt(u.key)) && !editingProject?.members?.some(m => m.id.toString() === u.key);
-            
             const isHeadOrManager = u.role === 'ROLE_HEAD' || u.role === 'ROLE_MANAGER';
             const isProtected = !isHead && isHeadOrManager;
 
@@ -478,88 +516,86 @@ const ProjectsPage = () => {
           })}
           showSearch
           listStyle={{
-            width: 300,
-            height: 400,
+            width: 290,
+            height: 360,
           }}
           targetKeys={targetKeys}
           onChange={handleMemberChange}
           render={(item) => item.description}
-          titles={[t('projects.systemUsers', 'System Users'), t('projects.projectMembers', 'Project Members')]}
+          titles={[t('projects.systemUsers', 'Nhân sự hệ thống'), t('projects.projectMembers', 'Thành viên dự án')]}
           disabled={isAdmin || editingProject?.status === 'COMPLETED' || (!isHead && !editingProject?.members?.some(m => m.id === user?.id && m.role === 'ROLE_MANAGER'))}
         />
       </Modal>
 
       <Modal
-        title={t('projects.projectReportTitle', 'Project Performance Report')}
+        title={t('projects.projectReportTitle', 'Báo cáo hiệu suất dự án')}
         open={isReportModalVisible}
         onCancel={() => setIsReportModalVisible(false)}
         footer={[
           <Button key="close" onClick={() => setIsReportModalVisible(false)}>{t('common.close')}</Button>
         ]}
-        width={750}
+        width={720}
       >
         {projectReport && (
-          <div>
-            <Title level={4} style={{ borderBottom: '1px solid #f0f0f0', paddingBottom: '8px' }}>
-              {projectReport.projectName}
-            </Title>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '20px' }}>
-              <div>
-                <p><strong>{t('projects.desc')}:</strong> {projectReport.description || '-'}</p>
-                <p>
-                  <strong>{t('projects.status')}:</strong>{' '}
-                  <Tag color={projectReport.status === 'ACTIVE' ? 'green' : 'orange'}>
-                    {t(`status.${projectReport.status}`)}
-                  </Tag>
-                </p>
+          <div style={{ marginTop: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-default)', paddingBottom: 12, marginBottom: 16 }}>
+              <Title level={5} style={{ margin: 0 }}>
+                {projectReport.projectName}
+              </Title>
+              <StatusBadge status={projectReport.status} />
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 200px', gap: 16, marginBottom: 16 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+                <p><strong>{t('projects.desc')}:</strong> {projectReport.description || '—'}</p>
                 {projectReport.reason && <p><strong>{t('projects.reason')}:</strong> {projectReport.reason}</p>}
               </div>
-              <div style={{ background: '#f9f9f9', padding: '12px', borderRadius: '8px', textAlign: 'center' }}>
-                <Title level={5} style={{ margin: 0, color: '#666' }}>{t('projects.averageProgress', 'Average Progress')}</Title>
-                <div style={{ fontSize: '36px', fontWeight: 'bold', color: '#1890ff', margin: '10px 0' }}>
+              <div style={{ background: 'var(--bg-subtle)', padding: 12, borderRadius: 'var(--radius-md)', textAlign: 'center', border: '1px solid var(--border-default)' }}>
+                <Text type="secondary" style={{ fontSize: 12 }}>{t('projects.averageProgress', 'Tiến độ trung bình')}</Text>
+                <div style={{ fontSize: 24, fontWeight: 600, color: 'var(--text-primary)', margin: '4px 0', fontFamily: 'var(--font-mono)' }}>
                   {Math.round(projectReport.averageProgress)}%
                 </div>
-                <Progress percent={Math.round(projectReport.averageProgress)} showInfo={false} />
+                <Progress percent={Math.round(projectReport.averageProgress)} size="small" showInfo={false} />
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', marginBottom: '24px', textAlign: 'center' }}>
-              <div style={{ border: '1px solid #e8e8e8', borderRadius: '4px', padding: '8px' }}>
-                <div style={{ fontSize: '18px', fontWeight: 'bold' }}>{projectReport.totalTasks}</div>
-                <div style={{ fontSize: '12px', color: '#888' }}>{t('dashboard.totalTasks', 'Total Tasks')}</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 20 }}>
+              <div className="kpi-card" style={{ padding: 12 }}>
+                <span className="kpi-label">{t('dashboard.totalTasks', 'Tổng công việc')}</span>
+                <span className="kpi-value" style={{ fontSize: 18 }}>{projectReport.totalTasks}</span>
               </div>
-              <div style={{ border: '1px solid #e8e8e8', borderRadius: '4px', padding: '8px' }}>
-                <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#1890ff' }}>{projectReport.newTasks}</div>
-                <div style={{ fontSize: '12px', color: '#888' }}>{t('status.NEW')}</div>
+              <div className="kpi-card" style={{ padding: 12 }}>
+                <span className="kpi-label">{t('status.NEW')}</span>
+                <span className="kpi-value" style={{ fontSize: 18 }}>{projectReport.newTasks}</span>
               </div>
-              <div style={{ border: '1px solid #e8e8e8', borderRadius: '4px', padding: '8px' }}>
-                <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#fa8c16' }}>{projectReport.inProgressTasks}</div>
-                <div style={{ fontSize: '12px', color: '#888' }}>{t('status.IN_PROGRESS')}</div>
+              <div className="kpi-card" style={{ padding: 12 }}>
+                <span className="kpi-label">{t('status.IN_PROGRESS')}</span>
+                <span className="kpi-value" style={{ fontSize: 18, color: 'var(--status-warning)' }}>{projectReport.inProgressTasks}</span>
               </div>
-              <div style={{ border: '1px solid #e8e8e8', borderRadius: '4px', padding: '8px' }}>
-                <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#52c41a' }}>{projectReport.closedTasks}</div>
-                <div style={{ fontSize: '12px', color: '#888' }}>{t('status.CLOSED')}</div>
+              <div className="kpi-card" style={{ padding: 12 }}>
+                <span className="kpi-label">{t('status.CLOSED')}</span>
+                <span className="kpi-value" style={{ fontSize: 18, color: 'var(--status-success)' }}>{projectReport.closedTasks}</span>
               </div>
             </div>
 
-            <Title level={5} style={{ marginBottom: '12px' }}>{t('projects.memberContribution', 'Member Progress & Contribution')}</Title>
+            <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 10 }}>{t('projects.memberContribution', 'Tiến độ & Đóng góp của thành viên')}</div>
             <Table
               dataSource={projectReport.memberStats}
               rowKey="memberId"
               pagination={false}
               size="small"
               columns={[
-                { title: t('users.fullName'), dataIndex: 'fullName', key: 'fullName' },
+                { title: t('users.fullName'), dataIndex: 'fullName', key: 'fullName', render: (val) => <span style={{ fontWeight: 500 }}>{val}</span> },
                 { title: t('dashboard.totalTasks'), dataIndex: 'totalTasks', key: 'totalTasks', align: 'center' },
                 { title: t('status.CLOSED'), dataIndex: 'closedTasks', key: 'closedTasks', align: 'center' },
                 {
-                  title: t('projects.averageProgress', 'Average Progress'),
+                  title: t('projects.averageProgress', 'Tiến độ trung bình'),
                   dataIndex: 'averageProgress',
                   key: 'averageProgress',
                   render: (val) => (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <Progress percent={Math.round(val)} size="small" showInfo={false} style={{ width: '80px', margin: 0 }} />
-                      <span style={{ fontSize: '13px', fontWeight: 'bold', minWidth: '35px' }}>{Math.round(val)}%</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Progress percent={Math.round(val)} size="small" showInfo={false} style={{ width: 80, margin: 0 }} />
+                      <span style={{ fontSize: 12, fontWeight: 500, fontFamily: 'var(--font-mono)', minWidth: 36 }}>{Math.round(val)}%</span>
                     </div>
                   )
                 }
@@ -568,7 +604,7 @@ const ProjectsPage = () => {
           </div>
         )}
       </Modal>
-    </div>
+    </section>
   );
 };
 

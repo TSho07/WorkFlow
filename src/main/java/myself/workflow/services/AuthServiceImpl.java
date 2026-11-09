@@ -11,15 +11,16 @@ import myself.workflow.repositories.jpa.UserRepository;
 import myself.workflow.security.UserDetailsImpl;
 import myself.workflow.security.jwt.JwtUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.CacheManager;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @org.springframework.stereotype.Service
 public class AuthServiceImpl implements AuthService {
@@ -37,6 +38,18 @@ public class AuthServiceImpl implements AuthService {
 
     @Autowired
     myself.workflow.security.TwoFactorService twoFactorService;
+
+    @Autowired(required = false)
+    private CacheManager cacheManager;
+
+    private void evictUserCaches() {
+        if (cacheManager != null) {
+            for (String cacheName : List.of("usersById", "usersByUsername", "allUsers")) {
+                var cache = cacheManager.getCache(cacheName);
+                if (cache != null) cache.clear();
+            }
+        }
+    }
 
     @Override
     public ResponseEntity<?> authenticateUser(LoginRequest loginRequest) {
@@ -113,6 +126,7 @@ public class AuthServiceImpl implements AuthService {
         String secret = twoFactorService.generateNewSecret();
         user.setTwoFactorSecret(secret); // Store it temporarily, but don't enable 2FA yet
         userRepository.save(user);
+        evictUserCaches();
 
         try {
             String qrCodeImage = twoFactorService.generateQrCodeImageUri(secret, user.getUsername());
@@ -142,6 +156,7 @@ public class AuthServiceImpl implements AuthService {
 
         user.setTwoFactorEnabled(true);
         userRepository.save(user);
+        evictUserCaches();
         return ResponseEntity.ok(new MessageResponse("2FA successfully enabled."));
     }
 
@@ -153,6 +168,7 @@ public class AuthServiceImpl implements AuthService {
             user.setTwoFactorEnabled(false);
             user.setTwoFactorSecret(null);
             userRepository.save(user);
+            evictUserCaches();
         }
         return ResponseEntity.ok(new MessageResponse("2FA successfully disabled."));
     }
@@ -181,6 +197,7 @@ public class AuthServiceImpl implements AuthService {
                     RoleName.valueOf(signUpRequest.getRole()));
 
             userRepository.save(user);
+            evictUserCaches();
             System.out.println("Tạo người dùng thành công: " + signUpRequest.getUsername());
         } catch (Exception e) {
             System.err.println("Error saving user: " + e.getMessage());

@@ -1,19 +1,16 @@
 package myself.workflow.services;
 
+import myself.workflow.events.WorkflowEventProducer;
 import myself.workflow.models.mongo.Notification;
 import myself.workflow.models.jpa.User;
 import myself.workflow.dto.MessageResponse;
-import myself.workflow.repositories.jpa.UserRepository;
 import myself.workflow.repositories.mongo.NotificationRepository;
-import myself.workflow.security.UserDetailsImpl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
 import java.util.List;
@@ -27,8 +24,11 @@ public class NotificationServiceImpl implements NotificationService {
     @Autowired
     private NotificationRepository notificationRepository;
 
+    @Autowired(required = false)
+    private CacheManager cacheManager;
+
     @Autowired
-    private UserRepository userRepository;
+    private WorkflowEventProducer eventProducer;
 
     @Override
     public ResponseEntity<?> getNotifications(User currentUser) {
@@ -46,7 +46,37 @@ public class NotificationServiceImpl implements NotificationService {
     public ResponseEntity<?> getUnreadCount(User currentUser) {
         try {
             if (currentUser == null) return ResponseEntity.status(401).body(new MessageResponse("Lỗi: Chưa đăng nhập!"));
-            long count = notificationRepository.countByRecipientIdAndReadFalse(currentUser.getId());
+            Long userId = currentUser.getId();
+            Long count = null;
+
+            if (cacheManager != null) {
+                try {
+                    Cache cache = cacheManager.getCache("unreadNotifications");
+                    if (cache != null) {
+                        Number cachedVal = cache.get(userId, Number.class);
+                        if (cachedVal != null) {
+                            count = cachedVal.longValue();
+                        }
+                    }
+                } catch (Exception e) {
+                    logger.debug("Redis cache read skipped for unreadNotifications: {}", e.getMessage());
+                }
+            }
+
+            if (count == null) {
+                count = notificationRepository.countByRecipientIdAndReadFalse(userId);
+                if (cacheManager != null) {
+                    try {
+                        Cache cache = cacheManager.getCache("unreadNotifications");
+                        if (cache != null) {
+                            cache.put(userId, count);
+                        }
+                    } catch (Exception e) {
+                        logger.debug("Redis cache write skipped for unreadNotifications: {}", e.getMessage());
+                    }
+                }
+            }
+
             Map<String, Long> result = new HashMap<>();
             result.put("count", count);
             return ResponseEntity.ok(result);
@@ -65,6 +95,7 @@ public class NotificationServiceImpl implements NotificationService {
             }
             notif.setRead(true);
             notificationRepository.save(notif);
+            eventProducer.evictUnreadCountCache(currentUser.getId());
             return ResponseEntity.ok((Object) new MessageResponse("Đã đánh dấu đã đọc!"));
         }).orElse(ResponseEntity.status(404).body(new MessageResponse("Không tìm thấy thông báo!")));
     }
@@ -75,6 +106,7 @@ public class NotificationServiceImpl implements NotificationService {
         List<Notification> unread = notificationRepository.findByRecipientIdAndReadFalseOrderByCreatedAtDesc(currentUser.getId());
         unread.forEach(n -> n.setRead(true));
         notificationRepository.saveAll(unread);
+        eventProducer.evictUnreadCountCache(currentUser.getId());
         return ResponseEntity.ok(new MessageResponse("Đã đánh dấu tất cả là đã đọc!"));
     }
 
@@ -86,6 +118,7 @@ public class NotificationServiceImpl implements NotificationService {
                 return ResponseEntity.status(403).body(new MessageResponse("Lỗi: Không có quyền!"));
             }
             notificationRepository.delete(notif);
+            eventProducer.evictUnreadCountCache(currentUser.getId());
             return ResponseEntity.ok((Object) new MessageResponse("Đã xóa thông báo!"));
         }).orElse(ResponseEntity.status(404).body(new MessageResponse("Không tìm thấy thông báo!")));
     }

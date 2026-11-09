@@ -8,6 +8,8 @@ import myself.workflow.repositories.jpa.TaskRepository;
 import myself.workflow.repositories.jpa.UserRepository;
 import myself.workflow.dto.MessageResponse;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 
@@ -38,6 +40,7 @@ public class ProjectServiceImpl implements ProjectService {
     }
 
     @Override
+    @CacheEvict(value = "busyUsers", allEntries = true)
     public ResponseEntity<?> createProject(Project project, User currentUser) {
         if (project.getStatus() == null || project.getStatus().isEmpty()) {
             project.setStatus("ACTIVE");
@@ -53,6 +56,7 @@ public class ProjectServiceImpl implements ProjectService {
     }
 
     @Override
+    @CacheEvict(value = "busyUsers", allEntries = true)
     public ResponseEntity<?> updateProject(Long id, Project projectDetails, User currentUser) {
         return projectRepository.findById(id).map(project -> {
             boolean isHead = currentUser.getRole() == RoleName.ROLE_HEAD;
@@ -89,6 +93,7 @@ public class ProjectServiceImpl implements ProjectService {
     }
 
     @Override
+    @CacheEvict(value = "busyUsers", allEntries = true)
     public ResponseEntity<?> deleteProject(Long id, User currentUser) {
         return projectRepository.findById(id).map(project -> {
             if (currentUser.getRole() != RoleName.ROLE_HEAD) {
@@ -101,11 +106,13 @@ public class ProjectServiceImpl implements ProjectService {
     }
 
     @Override
+    @Cacheable(value = "busyUsers")
     public List<Long> getBusyUsers() {
         return projectRepository.findUserIdsInActiveProjects();
     }
 
     @Override
+    @CacheEvict(value = "busyUsers", allEntries = true)
     public ResponseEntity<?> addMember(Long id, Long userId, User currentUser) {
         return projectRepository.findById(id).map(project -> {
             boolean isHead = currentUser.getRole() == RoleName.ROLE_HEAD;
@@ -144,6 +151,7 @@ public class ProjectServiceImpl implements ProjectService {
     }
 
     @Override
+    @CacheEvict(value = "busyUsers", allEntries = true)
     public ResponseEntity<?> removeMember(Long id, Long userId, User currentUser) {
         return projectRepository.findById(id).map(project -> {
             boolean isHead = currentUser.getRole() == RoleName.ROLE_HEAD;

@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Badge, Button, Popover, List, Typography, Space, Tooltip, Empty, Divider, Tag } from 'antd';
+import { Badge, Button, Popover, Typography, Space, Tooltip, Tag, Skeleton } from 'antd';
 import {
   BellOutlined,
-  CheckOutlined,
   DeleteOutlined,
   FileTextOutlined,
   MessageOutlined,
@@ -12,6 +11,7 @@ import {
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import notificationService from '../services/notification.service';
+import EmptyState from './ui/EmptyState';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import 'dayjs/locale/vi';
@@ -21,33 +21,33 @@ dayjs.locale('vi');
 
 const { Text } = Typography;
 
-const POLL_INTERVAL = 30000; // 30 giây poll 1 lần
+const POLL_INTERVAL = 30000;
 
 const TYPE_CONFIG = {
   TASK_ASSIGNED: {
-    icon: <UserAddOutlined style={{ color: '#6366f1' }} />,
-    color: '#6366f1',
-    bg: '#eef2ff',
+    icon: <UserAddOutlined style={{ color: 'var(--brand-primary)' }} />,
+    color: 'var(--brand-primary)',
+    bg: 'var(--bg-brand-subtle)',
   },
   COMMENT_ADDED: {
-    icon: <MessageOutlined style={{ color: '#f97316' }} />,
-    color: '#f97316',
-    bg: '#fff7ed',
+    icon: <MessageOutlined style={{ color: 'var(--status-warning)' }} />,
+    color: 'var(--status-warning)',
+    bg: 'var(--status-warning-bg)',
   },
   REPORT_UPLOADED: {
-    icon: <FileTextOutlined style={{ color: '#10b981' }} />,
-    color: '#10b981',
-    bg: '#f0fdf4',
+    icon: <FileTextOutlined style={{ color: 'var(--status-success)' }} />,
+    color: 'var(--status-success)',
+    bg: 'var(--status-success-bg)',
   },
   PROGRESS_UPDATED: {
-    icon: <TrophyOutlined style={{ color: '#eab308' }} />,
-    color: '#eab308',
-    bg: '#fefce8',
+    icon: <TrophyOutlined style={{ color: 'var(--status-info)' }} />,
+    color: 'var(--status-info)',
+    bg: 'var(--status-info-bg)',
   },
   DEFAULT: {
-    icon: <BellOutlined style={{ color: '#64748b' }} />,
-    color: '#64748b',
-    bg: '#f8fafc',
+    icon: <BellOutlined style={{ color: 'var(--text-secondary)' }} />,
+    color: 'var(--text-secondary)',
+    bg: 'var(--bg-subtle)',
   },
 };
 
@@ -60,31 +60,40 @@ const NotificationItem = ({ notification, onRead, onDelete }) => {
     if (notification.taskId) navigate(`/tasks/edit/${notification.taskId}`);
   };
 
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      handleClick();
+    }
+  };
+
   return (
     <div
+      role={notification.taskId ? 'button' : 'listitem'}
+      tabIndex={0}
       onClick={handleClick}
+      onKeyDown={handleKeyDown}
       style={{
         display: 'flex',
         gap: 12,
         padding: '12px 16px',
         cursor: notification.taskId ? 'pointer' : 'default',
-        background: notification.read ? 'transparent' : '#f8faff',
-        borderRadius: 8,
+        background: notification.read ? 'transparent' : 'var(--bg-brand-subtle)',
+        borderRadius: 'var(--radius-md)',
         borderLeft: `3px solid ${notification.read ? 'transparent' : config.color}`,
-        transition: 'background 0.15s',
+        transition: 'background var(--duration-fast) var(--ease-standard)',
         position: 'relative',
       }}
       onMouseEnter={(e) => {
-        e.currentTarget.style.background = '#f1f5f9';
+        e.currentTarget.style.background = 'var(--bg-subtle)';
       }}
       onMouseLeave={(e) => {
-        e.currentTarget.style.background = notification.read ? 'transparent' : '#f8faff';
+        e.currentTarget.style.background = notification.read ? 'transparent' : 'var(--bg-brand-subtle)';
       }}
     >
-      {/* Icon */}
       <div style={{
         width: 36, height: 36,
-        borderRadius: '50%',
+        borderRadius: 'var(--radius-full)',
         background: config.bg,
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         flexShrink: 0,
@@ -92,37 +101,39 @@ const NotificationItem = ({ notification, onRead, onDelete }) => {
         {config.icon}
       </div>
 
-      {/* Content */}
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
           <Text
             strong={!notification.read}
-            style={{ fontSize: 13, color: '#0f172a', lineHeight: '18px' }}
+            style={{ fontSize: 13, color: 'var(--text-primary)', lineHeight: '18px' }}
           >
             {notification.title}
           </Text>
           {!notification.read && (
-            <span style={{
-              width: 8, height: 8, borderRadius: '50%',
-              background: config.color, flexShrink: 0, marginTop: 5
-            }} />
+            <span
+              aria-label="Chưa đọc"
+              style={{
+                width: 8, height: 8, borderRadius: '50%',
+                background: config.color, flexShrink: 0, marginTop: 5,
+              }}
+            />
           )}
         </div>
-        <Text style={{ fontSize: 12, color: '#64748b', display: 'block', marginTop: 2, lineHeight: '16px' }}>
+        <Text style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'block', marginTop: 2, lineHeight: '16px' }}>
           {notification.message}
         </Text>
-        <Text style={{ fontSize: 11, color: '#94a3b8', display: 'block', marginTop: 4 }}>
+        <Text style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginTop: 4 }}>
           {dayjs(notification.createdAt).fromNow()}
         </Text>
       </div>
 
-      {/* Delete button */}
       <Tooltip title="Xóa thông báo">
         <Button
           type="text"
           size="small"
+          aria-label="Xóa thông báo"
           icon={<DeleteOutlined />}
-          style={{ flexShrink: 0, color: '#94a3b8', opacity: 0 }}
+          style={{ flexShrink: 0, color: 'var(--text-muted)', opacity: 0 }}
           className="notif-delete-btn"
           onClick={(e) => {
             e.stopPropagation();
@@ -146,7 +157,7 @@ const NotificationBell = () => {
       const res = await notificationService.getUnreadCount();
       setUnreadCount(res.data.count || 0);
     } catch {
-      // Silently fail
+      // Silently ignore background poll error
     }
   }, []);
 
@@ -158,20 +169,18 @@ const NotificationBell = () => {
       const unread = res.data.filter(n => !n.read).length;
       setUnreadCount(unread);
     } catch {
-      // Silently fail
+      // Silently ignore
     } finally {
       setLoading(false);
     }
   }, []);
 
-  // Start polling on mount
   useEffect(() => {
     fetchUnreadCount();
     pollingRef.current = setInterval(fetchUnreadCount, POLL_INTERVAL);
     return () => clearInterval(pollingRef.current);
   }, [fetchUnreadCount]);
 
-  // Fetch full list when popover opens
   useEffect(() => {
     if (open) fetchNotifications();
   }, [open, fetchNotifications]);
@@ -196,16 +205,15 @@ const NotificationBell = () => {
   };
 
   const content = (
-    <div style={{ width: 380, maxHeight: 520, display: 'flex', flexDirection: 'column' }}>
-      {/* Header */}
+    <div style={{ width: 380, maxHeight: 520, display: 'flex', flexDirection: 'column', background: 'var(--bg-surface)' }}>
       <div style={{
         display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-        padding: '14px 16px 10px', borderBottom: '1px solid #f1f5f9',
+        padding: '14px 16px 10px', borderBottom: '1px solid var(--border-default)',
       }}>
         <Space>
-          <Text strong style={{ fontSize: 15, color: '#0f172a' }}>Thông báo</Text>
+          <Text strong style={{ fontSize: 15, color: 'var(--text-primary)' }}>Thông báo</Text>
           {unreadCount > 0 && (
-            <Tag color="blue" style={{ borderRadius: 99, fontWeight: 600, fontSize: 11 }}>
+            <Tag color="processing" style={{ borderRadius: 99, fontWeight: 600, fontSize: 11, margin: 0 }}>
               {unreadCount} mới
             </Tag>
           )}
@@ -216,27 +224,26 @@ const NotificationBell = () => {
             size="small"
             icon={<CheckCircleOutlined />}
             onClick={handleMarkAllAsRead}
-            style={{ color: '#6366f1', padding: 0, fontSize: 12 }}
+            style={{ color: 'var(--brand-primary)', padding: 0, fontSize: 12 }}
           >
-            Đọc tất cả
+            Đánh dấu đã đọc tất cả
           </Button>
         )}
       </div>
 
-      {/* List */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '8px 0' }}>
+      <div role="list" style={{ flex: 1, overflowY: 'auto', padding: '8px' }}>
         {loading ? (
-          <div style={{ padding: '24px 0', textAlign: 'center', color: '#94a3b8', fontSize: 13 }}>
-            Đang tải...
+          <div style={{ padding: '12px 8px' }}>
+            <Skeleton active avatar paragraph={{ rows: 2 }} />
+            <Skeleton active avatar paragraph={{ rows: 2 }} />
           </div>
         ) : notifications.length === 0 ? (
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={<span style={{ fontSize: 13, color: '#94a3b8' }}>Không có thông báo nào</span>}
-            style={{ padding: '32px 0' }}
+          <EmptyState
+            title="Chưa có thông báo mới"
+            description="Khi có công việc được giao hoặc bình luận mới, bạn sẽ nhận được thông báo tại đây."
           />
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             {notifications.slice(0, 20).map(notif => (
               <NotificationItem
                 key={notif.id}
@@ -252,50 +259,43 @@ const NotificationBell = () => {
   );
 
   return (
-    <>
-      <style>{`
-        .notif-item-wrapper:hover .notif-delete-btn {
-          opacity: 1 !important;
-        }
-      `}</style>
-      <Popover
-        content={content}
-        trigger="click"
-        open={open}
-        onOpenChange={setOpen}
-        placement="bottomRight"
-        arrow={false}
-        overlayStyle={{ padding: 0 }}
-        overlayInnerStyle={{
+    <Popover
+      content={content}
+      trigger="click"
+      open={open}
+      onOpenChange={setOpen}
+      placement="bottomRight"
+      arrow={false}
+      styles={{
+        body: {
           padding: 0,
-          borderRadius: 12,
-          boxShadow: '0 8px 32px rgba(0,0,0,0.12)',
-          border: '1px solid #e2e8f0',
+          borderRadius: 'var(--radius-lg)',
+          boxShadow: 'var(--shadow-lg)',
+          border: '1px solid var(--border-default)',
           overflow: 'hidden',
-        }}
-      >
-        <Badge count={unreadCount} size="small" offset={[-2, 2]}>
-          <Button
-            type="text"
-            icon={
-              <BellOutlined
-                style={{
-                  fontSize: 18,
-                  color: unreadCount > 0 ? '#6366f1' : '#64748b',
-                  animation: unreadCount > 0 ? 'bell-shake 1s ease infinite' : 'none',
-                }}
-              />
-            }
-            style={{
-              width: 38, height: 38,
-              borderRadius: '50%',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              background: unreadCount > 0 ? '#eef2ff' : 'transparent',
-            }}
-          />
-        </Badge>
-      </Popover>
-    </>
+        },
+      }}
+    >
+      <Badge count={unreadCount} size="small" offset={[-2, 2]}>
+        <Button
+          type="text"
+          className="ds-icon-btn"
+          aria-label={`Thông báo (${unreadCount} chưa đọc)`}
+          icon={
+            <BellOutlined
+              style={{
+                fontSize: 17,
+                color: unreadCount > 0 ? 'var(--brand-primary)' : 'var(--text-secondary)',
+                animation: unreadCount > 0 ? 'bell-shake 1s ease infinite' : 'none',
+              }}
+            />
+          }
+          style={{
+            background: unreadCount > 0 ? 'var(--bg-brand-subtle)' : 'transparent',
+          }}
+        />
+      </Badge>
+    </Popover>
   );
 };
 

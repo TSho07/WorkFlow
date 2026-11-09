@@ -36,13 +36,13 @@ public class TaskController {
     private myself.workflow.services.CommentService commentService;
 
     @Autowired
-    private UserRepository userRepository;
+    private myself.workflow.services.UserService userService;
 
     private User getCurrentUserEntity() {
         Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
         if (principal instanceof UserDetailsImpl) {
             UserDetailsImpl userDetails = (UserDetailsImpl) principal;
-            return userRepository.findById(userDetails.getId()).orElse(null);
+            return userService.getUserById(userDetails.getId());
         }
         return null;
     }

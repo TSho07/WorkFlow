@@ -1,12 +1,13 @@
 package myself.workflow.services;
 
+import myself.workflow.events.ActivityLogEvent;
+import myself.workflow.events.NotificationEvent;
+import myself.workflow.events.WorkflowEventProducer;
 import myself.workflow.models.jpa.User;
 import myself.workflow.models.jpa.RoleName;
 import myself.workflow.dto.MessageResponse;
 import myself.workflow.repositories.jpa.TaskRepository;
 import myself.workflow.repositories.mongo.CommentRepository;
-import myself.workflow.repositories.mongo.NotificationRepository;
-import myself.workflow.repositories.jpa.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
@@ -25,35 +26,34 @@ public class CommentServiceImpl implements CommentService {
     private TaskRepository taskRepository;
 
     @Autowired
-    private UserRepository userRepository;
+    private UserService userService;
 
     @Autowired
-    private NotificationRepository notificationRepository;
+    private WorkflowEventProducer eventProducer;
 
     private void createNotification(Long recipientId, String type, String title, String message, myself.workflow.models.jpa.Task task) {
-        myself.workflow.models.mongo.Notification notification = new myself.workflow.models.mongo.Notification();
-        notification.setRecipientId(recipientId);
-        notification.setType(type);
-        notification.setTitle(title);
-        notification.setMessage(message);
-        if (task != null) {
-            notification.setTaskId(task.getId());
-            notification.setTaskTitle(task.getTitle());
-            if (task.getProject() != null) {
-                notification.setProjectId(task.getProject().getId());
-                notification.setProjectName(task.getProject().getName());
-            }
-        }
-        notificationRepository.save(notification);
+        Long taskId = task != null ? task.getId() : null;
+        String taskTitle = task != null ? task.getTitle() : null;
+        Long projectId = (task != null && task.getProject() != null) ? task.getProject().getId() : null;
+        String projectName = (task != null && task.getProject() != null) ? task.getProject().getName() : null;
+
+        NotificationEvent event = new NotificationEvent(
+                recipientId, type, title, message, taskId, taskTitle, projectId, projectName
+        );
+        eventProducer.publishNotification(event);
+    }
+
+    private void logActivity(Long taskId, String action, Long userId) {
+        ActivityLogEvent event = new ActivityLogEvent("TASK", taskId, action, userId, LocalDateTime.now());
+        eventProducer.publishActivityLog(event);
     }
 
     @Override
     public ResponseEntity<?> getCommentsByTaskId(Long taskId, User currentUser) {
         List<myself.workflow.models.mongo.Comment> comments = commentRepository.findByTaskId(taskId);
         List<myself.workflow.dto.CommentResponse> responseList = comments.stream().map(comment -> {
-            String fullName = userRepository.findById(comment.getUserId())
-                    .map(User::getFullName)
-                    .orElse("Unknown User");
+            User author = userService.getUserById(comment.getUserId());
+            String fullName = author != null ? author.getFullName() : "Unknown User";
             return new myself.workflow.dto.CommentResponse(
                     comment.getId(),
                     comment.getTaskId(),
@@ -87,6 +87,7 @@ public class CommentServiceImpl implements CommentService {
         comment.setCreatedAt(LocalDateTime.now());
         
         myself.workflow.models.mongo.Comment savedComment = commentRepository.save(comment);
+        logActivity(taskId, "COMMENT_ADDED", currentUser.getId());
 
         taskRepository.findById(taskId).ifPresent(task -> {
             if (task.getAssignee() != null && !task.getAssignee().getId().equals(currentUser.getId())) {
@@ -129,6 +130,7 @@ public class CommentServiceImpl implements CommentService {
             comment.setCreatedAt(LocalDateTime.now());
             
             myself.workflow.models.mongo.Comment savedComment = commentRepository.save(comment);
+            logActivity(comment.getTaskId(), "COMMENT_UPDATED", currentUser.getId());
             
             myself.workflow.dto.CommentResponse response = new myself.workflow.dto.CommentResponse(
                     savedComment.getId(),
@@ -166,6 +168,7 @@ public class CommentServiceImpl implements CommentService {
             }
             
             commentRepository.delete(comment);
+            logActivity(comment.getTaskId(), "COMMENT_DELETED", currentUser.getId());
             return ResponseEntity.ok(new MessageResponse("Comment deleted successfully!"));
         }).orElse(ResponseEntity.status(404).body(new MessageResponse("Error: Comment not found!")));
     }

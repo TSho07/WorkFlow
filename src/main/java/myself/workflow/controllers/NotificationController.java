@@ -2,7 +2,7 @@ package myself.workflow.controllers;
 
 import myself.workflow.models.jpa.User;
 import myself.workflow.services.NotificationService;
-import myself.workflow.repositories.jpa.UserRepository;
+import myself.workflow.services.UserService;
 import myself.workflow.security.UserDetailsImpl;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -19,7 +19,7 @@ public class NotificationController {
     private NotificationService notificationService;
 
     @Autowired
-    private UserRepository userRepository;
+    private UserService userService;
 
     private User getCurrentUserEntity() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
@@ -27,7 +27,7 @@ public class NotificationController {
         Object principal = authentication.getPrincipal();
         if (!(principal instanceof UserDetailsImpl)) return null;
         UserDetailsImpl userDetails = (UserDetailsImpl) principal;
-        return userRepository.findById(userDetails.getId()).orElse(null);
+        return userService.getUserById(userDetails.getId());
     }
 
     @GetMapping

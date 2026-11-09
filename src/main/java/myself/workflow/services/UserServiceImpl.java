@@ -6,9 +6,13 @@ import myself.workflow.dto.MessageResponse;
 import myself.workflow.dto.UpdateUserRequest;
 import myself.workflow.models.jpa.RoleName;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -18,8 +22,9 @@ public class UserServiceImpl implements UserService {
     private UserRepository userRepository;
 
     @Override
+    @Cacheable(value = "allUsers")
     public List<User> getAllUsers() {
-        List<User> users = userRepository.findAll();
+        List<User> users = new ArrayList<>(userRepository.findAll());
         users.sort((u1, u2) -> {
             int roleCompare = u1.getRole().compareTo(u2.getRole());
             if (roleCompare != 0) {
@@ -31,6 +36,25 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    @Cacheable(value = "usersById", key = "#id")
+    public User getUserById(Long id) {
+        if (id == null) return null;
+        return userRepository.findById(id).orElse(null);
+    }
+
+    @Override
+    @Cacheable(value = "usersByUsername", key = "#username")
+    public User getUserByUsername(String username) {
+        if (username == null) return null;
+        return userRepository.findByUsername(username).orElse(null);
+    }
+
+    @Override
+    @Caching(evict = {
+        @CacheEvict(value = "usersById", key = "#id"),
+        @CacheEvict(value = "usersByUsername", allEntries = true),
+        @CacheEvict(value = "allUsers", allEntries = true)
+    })
     public ResponseEntity<?> updateUser(Long id, UpdateUserRequest updateRequest, Long currentUserId) {
         return userRepository.findById(id).map(user -> {
             if (user.getRole() == RoleName.ROLE_ADMIN && !user.getId().equals(currentUserId)) {
@@ -47,6 +71,11 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    @Caching(evict = {
+        @CacheEvict(value = "usersById", key = "#id"),
+        @CacheEvict(value = "usersByUsername", allEntries = true),
+        @CacheEvict(value = "allUsers", allEntries = true)
+    })
     public ResponseEntity<?> deleteUser(Long id, Long currentUserId) {
         return userRepository.findById(id).map(user -> {
             if (user.getRole() == RoleName.ROLE_ADMIN) {

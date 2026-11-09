@@ -1,5 +1,8 @@
 package myself.workflow.services;
 
+import myself.workflow.events.ActivityLogEvent;
+import myself.workflow.events.NotificationEvent;
+import myself.workflow.events.WorkflowEventProducer;
 import myself.workflow.models.jpa.Task;
 import myself.workflow.models.jpa.Project;
 import myself.workflow.models.jpa.User;
@@ -7,12 +10,9 @@ import myself.workflow.models.jpa.RoleName;
 import myself.workflow.repositories.jpa.TaskRepository;
 import myself.workflow.repositories.jpa.ProjectRepository;
 import myself.workflow.repositories.jpa.UserRepository;
-import myself.workflow.security.UserDetailsImpl;
 import myself.workflow.dto.MessageResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -32,6 +32,9 @@ public class TaskServiceImpl implements TaskService {
     UserRepository userRepository;
 
     @Autowired
+    private UserService userService;
+
+    @Autowired
     myself.workflow.repositories.mongo.CommentRepository commentRepository;
 
     @Autowired
@@ -41,15 +44,13 @@ public class TaskServiceImpl implements TaskService {
     private MongoService mongoService;
 
     @Autowired
-    private myself.workflow.repositories.mongo.NotificationRepository notificationRepository;
+    private WorkflowEventProducer eventProducer;
 
     public List<Task> getAllTasks(User currentUser) {
         if (currentUser == null) return List.of();
         
         if (currentUser.getRole() == RoleName.ROLE_EMPLOYEE) {
-            return taskRepository.findAll().stream()
-                    .filter(task -> task.getAssignee() != null && task.getAssignee().getId().equals(currentUser.getId()))
-                    .toList();
+            return taskRepository.findByAssigneeId(currentUser.getId());
         }
         
         if (currentUser.getRole() == RoleName.ROLE_HEAD) {
@@ -64,19 +65,17 @@ public class TaskServiceImpl implements TaskService {
                     if (!myProjects.contains(p)) myProjects.add(p);
                 }
             }
-            
-            // Lấy tất cả task thuộc các dự án đó
-            return taskRepository.findAll().stream()
-                    .filter(task -> myProjects.contains(task.getProject()))
-                    .toList();
+            if (myProjects.isEmpty()) {
+                return List.of();
+            }
+            // Lấy tất cả task thuộc các dự án đó trực tiếp từ DB thay vì findAll()
+            return taskRepository.findByProjectIn(myProjects);
         }
     }
 
     public List<Task> getTasksByProject(Long projectId, User currentUser) {
         if (currentUser != null && currentUser.getRole() == RoleName.ROLE_EMPLOYEE) {
-            return taskRepository.findByProjectId(projectId).stream()
-                    .filter(task -> task.getAssignee() != null && task.getAssignee().getId().equals(currentUser.getId()))
-                    .toList();
+            return taskRepository.findByProjectIdAndAssigneeId(projectId, currentUser.getId());
         }
         return taskRepository.findByProjectId(projectId);
     }
@@ -147,7 +146,7 @@ public class TaskServiceImpl implements TaskService {
             logActivity(savedTask.getId(), "TASK_CREATED", currentUser.getId());
             if (savedTask.getAssignee() != null) {
                 logActivity(savedTask.getId(), "TASK_ASSIGNED|||" + savedTask.getAssignee().getFullName(), currentUser.getId());
-                // Gửi thông báo cho người được giao việc ngay khi tạo task
+                // Gửi thông báo qua Kafka cho người được giao việc ngay khi tạo task
                 createNotification(
                     savedTask.getAssignee().getId(),
                     "TASK_ASSIGNED",
@@ -511,9 +510,8 @@ public class TaskServiceImpl implements TaskService {
     public ResponseEntity<?> getCommentsByTaskId(Long taskId, User currentUser) {
         List<myself.workflow.models.mongo.Comment> comments = commentRepository.findByTaskId(taskId);
         List<myself.workflow.dto.CommentResponse> responseList = comments.stream().map(comment -> {
-            String fullName = userRepository.findById(comment.getUserId())
-                    .map(User::getFullName)
-                    .orElse("Unknown User");
+            User author = userService.getUserById(comment.getUserId());
+            String fullName = author != null ? author.getFullName() : "Unknown User";
             return new myself.workflow.dto.CommentResponse(
                     comment.getId(),
                     comment.getTaskId(),
@@ -636,9 +634,8 @@ public class TaskServiceImpl implements TaskService {
     public ResponseEntity<?> getActivitiesByTaskId(Long taskId, User currentUser) {
         List<myself.workflow.models.mongo.ActivityLog> logs = activityLogRepository.findByEntityTypeAndEntityId("TASK", taskId);
         List<myself.workflow.dto.ActivityLogResponse> responseList = logs.stream().map(log -> {
-            String fullName = userRepository.findById(log.getUserId())
-                    .map(User::getFullName)
-                    .orElse("Unknown User");
+            User actor = userService.getUserById(log.getUserId());
+            String fullName = actor != null ? actor.getFullName() : "Unknown User";
             return new myself.workflow.dto.ActivityLogResponse(
                     log.getId(),
                     log.getAction(),
@@ -650,31 +647,20 @@ public class TaskServiceImpl implements TaskService {
     }
 
     private void logActivity(Long taskId, String action, Long userId) {
-        myself.workflow.models.mongo.ActivityLog log = new myself.workflow.models.mongo.ActivityLog();
-        log.setEntityType("TASK");
-        log.setEntityId(taskId);
-        log.setAction(action);
-        log.setUserId(userId);
-        log.setTimestamp(LocalDateTime.now());
-        activityLogRepository.save(log);
+        ActivityLogEvent event = new ActivityLogEvent("TASK", taskId, action, userId, LocalDateTime.now());
+        eventProducer.publishActivityLog(event);
     }
 
     private void createNotification(Long recipientId, String type, String title, String message, Task task) {
-        myself.workflow.models.mongo.Notification notification = new myself.workflow.models.mongo.Notification();
-        notification.setRecipientId(recipientId);
-        notification.setType(type);
-        notification.setTitle(title);
-        notification.setMessage(message);
-        if (task != null) {
-            notification.setTaskId(task.getId());
-            notification.setTaskTitle(task.getTitle());
-            if (task.getProject() != null) {
-                notification.setProjectId(task.getProject().getId());
-                notification.setProjectName(task.getProject().getName());
-            }
-        }
-        notificationRepository.save(notification);
+        Long taskId = task != null ? task.getId() : null;
+        String taskTitle = task != null ? task.getTitle() : null;
+        Long projectId = (task != null && task.getProject() != null) ? task.getProject().getId() : null;
+        String projectName = (task != null && task.getProject() != null) ? task.getProject().getName() : null;
+
+        NotificationEvent event = new NotificationEvent(
+                recipientId, type, title, message, taskId, taskTitle, projectId, projectName
+        );
+        eventProducer.publishNotification(event);
     }
 
 }
-
