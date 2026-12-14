@@ -19,10 +19,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import myself.workflow.dto.AutoAssignPreviewRequest;
 import myself.workflow.models.jpa.Task;
 import myself.workflow.models.jpa.User;
 import myself.workflow.repositories.jpa.UserRepository;
 import myself.workflow.security.UserDetailsImpl;
+import myself.workflow.services.AutoAssignService;
 import myself.workflow.services.TaskService;
 
 @RestController
@@ -31,6 +33,9 @@ public class TaskController {
 
     @Autowired
     private TaskService taskService;
+
+    @Autowired
+    private AutoAssignService autoAssignService;
 
     @Autowired
     private myself.workflow.services.CommentService commentService;
@@ -81,6 +86,30 @@ public class TaskController {
     @PreAuthorize("hasAnyRole('MANAGER', 'HEAD')")
     public ResponseEntity<?> assignTask(@PathVariable Long id, @PathVariable Long userId) {
         return taskService.assignTask(id, userId, getCurrentUserEntity());
+    }
+
+    @PostMapping("/project/{projectId}/auto-assign/preview")
+    @PreAuthorize("hasAnyRole('HEAD', 'MANAGER')")
+    public ResponseEntity<?> previewAutoAssign(
+            @PathVariable Long projectId,
+            @RequestBody(required = false) AutoAssignPreviewRequest request) {
+        return autoAssignService.previewAutoAssign(projectId, request, getCurrentUserEntity());
+    }
+
+    @PostMapping("/{id}/auto-assign")
+    @PreAuthorize("hasAnyRole('HEAD', 'MANAGER')")
+    public ResponseEntity<?> autoAssignTask(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "false") boolean includeManagers) {
+        return autoAssignService.autoAssignTask(id, includeManagers, getCurrentUserEntity());
+    }
+
+    @PostMapping("/project/{projectId}/auto-assign-all")
+    @PreAuthorize("hasAnyRole('HEAD', 'MANAGER')")
+    public ResponseEntity<?> autoAssignAllInProject(
+            @PathVariable Long projectId,
+            @RequestParam(defaultValue = "false") boolean includeManagers) {
+        return autoAssignService.autoAssignAllUnassignedInProject(projectId, includeManagers, getCurrentUserEntity());
     }
 
     @PutMapping("/{id}/status")

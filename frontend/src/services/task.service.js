@@ -24,6 +24,18 @@ const assignTask = (id, userId) => {
   return api.patch(`tasks/${id}/assign/${userId}`);
 };
 
+const previewAutoAssign = (projectId, payload = {}) => {
+  return api.post(`tasks/project/${projectId}/auto-assign/preview`, payload);
+};
+
+const autoAssignTask = (taskId, includeManagers = false) => {
+  return api.post(`tasks/${taskId}/auto-assign?includeManagers=${includeManagers}`);
+};
+
+const autoAssignAllInProject = (projectId, includeManagers = false) => {
+  return api.post(`tasks/project/${projectId}/auto-assign-all?includeManagers=${includeManagers}`);
+};
+
 const updateStatus = (id, status) => {
   return api.patch(`tasks/${id}/status`, { status });
 };
@@ -68,6 +80,9 @@ const taskService = {
   createTask,
   updateTask,
   assignTask,
+  previewAutoAssign,
+  autoAssignTask,
+  autoAssignAllInProject,
   updateStatus,
   updateProgress,
   getReports,

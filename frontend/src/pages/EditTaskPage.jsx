@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Form, Input, Select, Button, Slider, Upload, message, Space, Card, Typography, Row, Col, Avatar, Dropdown, Modal, Tabs, Timeline, DatePicker, Skeleton } from 'antd';
-import { ArrowLeftOutlined, UploadOutlined, FileOutlined, MoreOutlined, EditOutlined, DeleteOutlined, CalendarOutlined } from '@ant-design/icons';
+import { Form, Input, Select, Button, Slider, Upload, message, Space, Card, Typography, Row, Col, Avatar, Dropdown, Modal, Tabs, Timeline, DatePicker, Skeleton, Tooltip } from 'antd';
+import { ArrowLeftOutlined, UploadOutlined, FileOutlined, MoreOutlined, EditOutlined, DeleteOutlined, CalendarOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import taskService from '../services/task.service';
@@ -10,6 +10,7 @@ import api from '../services/api';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import { StatusBadge, PriorityBadge } from '../components/ui/StatusBadge';
+import AutoAssignPreviewPanel from '../components/AutoAssignPreviewPanel';
 
 const { TextArea } = Input;
 const { Option } = Select;
@@ -20,6 +21,7 @@ const EditTaskPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [form] = Form.useForm();
+  const watchedAssigneeId = Form.useWatch('assigneeId', form);
   
   const [task, setTask] = useState(null);
   const [projects, setProjects] = useState([]);
@@ -33,6 +35,8 @@ const EditTaskPage = () => {
   const [editCommentContent, setEditCommentContent] = useState('');
 
   const [activities, setActivities] = useState([]);
+  const [autoAssignPreview, setAutoAssignPreview] = useState(null);
+  const [loadingAutoAssign, setLoadingAutoAssign] = useState(false);
 
   const user = authService.getCurrentUser();
   const isHead = user?.role === 'ROLE_HEAD';
@@ -113,6 +117,30 @@ const EditTaskPage = () => {
       message.error(error.response?.data?.message || t('common.error'));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleSuggestAssignee = async () => {
+    if (!task?.project?.id) return;
+    setLoadingAutoAssign(true);
+    try {
+      const payload = {
+        title: form.getFieldValue('title') || task.title,
+        description: form.getFieldValue('description') || task.description,
+        priority: form.getFieldValue('priority') || task.priority || 'MEDIUM',
+        dueDate: form.getFieldValue('dueDate') ? form.getFieldValue('dueDate').format('YYYY-MM-DD') : task.dueDate,
+        includeManagers: false,
+      };
+      const res = await taskService.previewAutoAssign(task.project.id, payload);
+      setAutoAssignPreview(res.data);
+      if (res.data?.selectedCandidate) {
+        form.setFieldsValue({ assigneeId: res.data.selectedCandidate.userId });
+        message.success(`Đề xuất: ${res.data.selectedCandidate.fullName} (${res.data.selectedCandidate.totalScore}đ)`);
+      }
+    } catch (error) {
+      message.error(error.response?.data?.message || 'Không thể chạy thuật toán gợi ý');
+    } finally {
+      setLoadingAutoAssign(false);
     }
   };
 
@@ -429,10 +457,32 @@ const EditTaskPage = () => {
                         >
                           {t('tasks.assignToMe', 'Giao cho tôi')}
                         </Button>
+                        {(isHead || isManager) && (
+                          <Tooltip title="Tự động phân tích và chọn nhân viên phù hợp nhất">
+                            <Button
+                              type="default"
+                              htmlType="button"
+                              icon={<ThunderboltOutlined />}
+                              loading={loadingAutoAssign}
+                              style={{ flexShrink: 0 }}
+                              onClick={handleSuggestAssignee}
+                            >
+                              Tự động
+                            </Button>
+                          </Tooltip>
+                        )}
                       </Space.Compact>
                     </Form.Item>
                   </Col>
                 </Row>
+
+                {autoAssignPreview && (
+                  <AutoAssignPreviewPanel
+                    result={autoAssignPreview}
+                    selectedUserId={watchedAssigneeId}
+                    onSelectCandidate={(uid) => form.setFieldsValue({ assigneeId: uid })}
+                  />
+                )}
 
                 <Form.Item name="title" label={t('tasks.name')} rules={[{ required: true, message: t('tasks.requiredTitle') }]}>
                   <Input disabled={isEmployee} />

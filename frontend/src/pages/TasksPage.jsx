@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Table, Button, Modal, Form, Input, Select, message, Space, Progress, Segmented, Tooltip, DatePicker, Avatar } from 'antd';
-import { PlusOutlined, UnorderedListOutlined, FieldTimeOutlined, CalendarOutlined, SearchOutlined } from '@ant-design/icons';
+import { Table, Button, Modal, Form, Input, Select, message, Space, Progress, Segmented, Tooltip, DatePicker, Avatar, Switch, Tag } from 'antd';
+import { PlusOutlined, UnorderedListOutlined, FieldTimeOutlined, CalendarOutlined, SearchOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import taskService from '../services/task.service';
@@ -11,6 +11,7 @@ import GanttView from '../components/GanttView';
 import PageHeader from '../components/ui/PageHeader';
 import { StatusBadge, PriorityBadge } from '../components/ui/StatusBadge';
 import EmptyState from '../components/ui/EmptyState';
+import AutoAssignPreviewPanel from '../components/AutoAssignPreviewPanel';
 
 const { TextArea } = Input;
 const { Option } = Select;
@@ -25,7 +26,17 @@ const TasksPage = () => {
   const [submitting, setSubmitting] = useState(false);
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [form] = Form.useForm();
+  const watchedAssigneeId = Form.useWatch('assigneeId', form);
   const [viewMode, setViewMode] = useState('table');
+  const [autoAssignPreview, setAutoAssignPreview] = useState(null);
+  const [loadingPreview, setLoadingPreview] = useState(false);
+  const [autoAssigningTaskId, setAutoAssigningTaskId] = useState(null);
+
+  const [isBatchModalVisible, setIsBatchModalVisible] = useState(false);
+  const [batchProjectId, setBatchProjectId] = useState(null);
+  const [batchIncludeManagers, setBatchIncludeManagers] = useState(false);
+  const [batchLoading, setBatchLoading] = useState(false);
+  const [batchResult, setBatchResult] = useState(null);
   
   const user = authService.getCurrentUser();
   const isHead = user?.role === 'ROLE_HEAD';
@@ -78,7 +89,67 @@ const TasksPage = () => {
 
   const showModal = () => {
     form.resetFields();
+    setAutoAssignPreview(null);
     setIsModalVisible(true);
+  };
+
+  const handlePreviewAutoAssign = async () => {
+    const projectId = form.getFieldValue('projectId');
+    if (!projectId) {
+      message.warning('Vui lòng chọn dự án trước khi tự động chọn nhân viên!');
+      return;
+    }
+    setLoadingPreview(true);
+    try {
+      const payload = {
+        title: form.getFieldValue('title') || '',
+        description: form.getFieldValue('description') || '',
+        priority: form.getFieldValue('priority') || 'MEDIUM',
+        dueDate: form.getFieldValue('dueDate') ? form.getFieldValue('dueDate').format('YYYY-MM-DD') : null,
+        includeManagers: false,
+      };
+      const res = await taskService.previewAutoAssign(projectId, payload);
+      setAutoAssignPreview(res.data);
+      if (res.data?.selectedCandidate) {
+        form.setFieldsValue({ assigneeId: res.data.selectedCandidate.userId });
+        message.success(`Đề xuất: ${res.data.selectedCandidate.fullName} (${res.data.selectedCandidate.totalScore}đ)`);
+      }
+    } catch (error) {
+      message.error(error.response?.data?.message || 'Không thể chạy thuật toán tự động chọn');
+    } finally {
+      setLoadingPreview(false);
+    }
+  };
+
+  const handleQuickAutoAssign = async (taskId) => {
+    setAutoAssigningTaskId(taskId);
+    try {
+      const res = await taskService.autoAssignTask(taskId, false);
+      message.success(res.data?.message || 'Đã tự động giao công việc thành công!');
+      fetchTasks();
+    } catch (error) {
+      message.error(error.response?.data?.message || 'Không thể tự động giao công việc');
+    } finally {
+      setAutoAssigningTaskId(null);
+    }
+  };
+
+  const handleBatchAutoAssign = async () => {
+    if (!batchProjectId) {
+      message.warning('Vui lòng chọn dự án cần tự động giao việc!');
+      return;
+    }
+    setBatchLoading(true);
+    try {
+      const res = await taskService.autoAssignAllInProject(batchProjectId, batchIncludeManagers);
+      setBatchResult(res.data);
+      message.success(res.data?.message || 'Hoàn tất tự động phân công!');
+      fetchTasks();
+    } catch (error) {
+      message.error(error.response?.data?.message || 'Lỗi khi tự động phân công hàng loạt');
+    } finally {
+      setBatchLoading(false);
+    }
   };
 
   const onFinish = async (values) => {
@@ -241,17 +312,32 @@ const TasksPage = () => {
     {
       title: '',
       key: 'action',
-      width: 90,
+      width: 155,
       align: 'right',
       render: (_, record) => {
         const isProjectMember = projects.some(p => p.id === record.project?.id);
         const canEdit = isHead || isManager || (isEmployee && isProjectMember);
+        const canAutoAssign = (isHead || isManager) && !record.assignee && record.status !== 'CLOSED' && record.status !== 'CANCELLED';
         return (
-          canEdit && (
-            <Button size="small" className="row-action-btn" onClick={() => navigate(`/tasks/edit/${record.id}`)}>
-              {t('common.edit')}
-            </Button>
-          )
+          <Space size={6}>
+            {canAutoAssign && (
+              <Tooltip title="Tự động chọn nhân viên tối ưu và giao việc">
+                <Button
+                  size="small"
+                  icon={<ThunderboltOutlined />}
+                  loading={autoAssigningTaskId === record.id}
+                  onClick={() => handleQuickAutoAssign(record.id)}
+                >
+                  Tự giao
+                </Button>
+              </Tooltip>
+            )}
+            {canEdit && (
+              <Button size="small" className="row-action-btn" onClick={() => navigate(`/tasks/edit/${record.id}`)}>
+                {t('common.edit')}
+              </Button>
+            )}
+          </Space>
         );
       }
     },
@@ -295,9 +381,21 @@ const TasksPage = () => {
               ]}
             />
             {(isHead || isManager) && (
-              <Button type="primary" icon={<PlusOutlined />} onClick={() => showModal()}>
-                {t('tasks.addNew')}
-              </Button>
+              <>
+                <Button
+                  icon={<ThunderboltOutlined />}
+                  onClick={() => {
+                    setBatchResult(null);
+                    setBatchProjectId(null);
+                    setIsBatchModalVisible(true);
+                  }}
+                >
+                  Tự giao việc
+                </Button>
+                <Button type="primary" icon={<PlusOutlined />} onClick={() => showModal()}>
+                  {t('tasks.addNew')}
+                </Button>
+              </>
             )}
           </>
         }
@@ -361,10 +459,11 @@ const TasksPage = () => {
               return (
                 <Form.Item label={t('tasks.assignee')}>
                   <Space.Compact style={{ width: '100%' }}>
-                    <Form.Item name="assigneeId" noStyle rules={[{ required: true, message: t('tasks.requiredAssignee', 'Vui lòng chọn người phân công') }]}>
+                    <Form.Item name="assigneeId" noStyle>
                       <Select 
                         placeholder={t('tasks.chooseEmployee')}
                         disabled={isEmployee || !projectId}
+                        allowClear
                         style={{ minWidth: 0, flex: 1 }}
                       >
                         {sortedMembers.map(m => (
@@ -385,11 +484,34 @@ const TasksPage = () => {
                     >
                       {t('tasks.assignToMe', 'Giao cho tôi')}
                     </Button>
+                    {(isHead || isManager) && (
+                      <Tooltip title="Hệ thống tự phân tích tải việc, hạn chót, hiệu suất & ngữ cảnh để chọn nhân viên tối ưu">
+                        <Button
+                          type="default"
+                          htmlType="button"
+                          icon={<ThunderboltOutlined />}
+                          loading={loadingPreview}
+                          disabled={!projectId}
+                          style={{ flexShrink: 0 }}
+                          onClick={handlePreviewAutoAssign}
+                        >
+                          Tự động
+                        </Button>
+                      </Tooltip>
+                    )}
                   </Space.Compact>
                 </Form.Item>
               );
             }}
           </Form.Item>
+
+          {autoAssignPreview && (
+            <AutoAssignPreviewPanel
+              result={autoAssignPreview}
+              selectedUserId={watchedAssigneeId}
+              onSelectCandidate={(uid) => form.setFieldsValue({ assigneeId: uid })}
+            />
+          )}
 
           <Form.Item name="title" label={t('tasks.name')} rules={[{ required: true, message: t('tasks.requiredTitle') }]}>
             <Input disabled={isEmployee} placeholder="Nhập tiêu đề công việc..." />
@@ -426,6 +548,104 @@ const TasksPage = () => {
             </Space>
           </Form.Item>
         </Form>
+      </Modal>
+
+      <Modal
+        title={
+          <Space size={8}>
+            <ThunderboltOutlined style={{ color: 'var(--status-info)' }} />
+            <span>Tự động phân công công việc theo dự án</span>
+          </Space>
+        }
+        open={isBatchModalVisible}
+        onCancel={() => setIsBatchModalVisible(false)}
+        footer={[
+          <Button key="close" onClick={() => setIsBatchModalVisible(false)}>
+            Đóng
+          </Button>,
+          <Button
+            key="run"
+            type="primary"
+            icon={<ThunderboltOutlined />}
+            loading={batchLoading}
+            disabled={!batchProjectId}
+            onClick={handleBatchAutoAssign}
+          >
+            Chạy tự động giao việc
+          </Button>,
+        ]}
+        width={620}
+        destroyOnClose
+      >
+        <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+            Hệ thống sẽ sắp xếp các công việc chưa có người nhận theo <strong>Độ ưu tiên (Cao → Thấp)</strong> và <strong>Hạn chót gần nhất</strong>, sau đó phân bổ cân bằng tải tự động cho nhân viên trong dự án.
+          </div>
+
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 6 }}>Chọn dự án đang hoạt động</div>
+            <Select
+              style={{ width: '100%' }}
+              placeholder="Chọn dự án..."
+              value={batchProjectId}
+              onChange={(val) => {
+                setBatchProjectId(val);
+                setBatchResult(null);
+              }}
+            >
+              {projects.filter(p => p.status === 'ACTIVE').map(p => (
+                <Option key={p.id} value={p.id}>{p.name}</Option>
+              ))}
+            </Select>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', borderRadius: 6, background: 'var(--bg-subtle)', border: '1px solid var(--border-default)' }}>
+            <span style={{ fontSize: 13 }}>Bao gồm cả Quản lý (MANAGER) vào danh sách ứng viên</span>
+            <Switch checked={batchIncludeManagers} onChange={setBatchIncludeManagers} size="small" />
+          </div>
+
+          {batchResult && (
+            <div style={{ borderTop: '1px solid var(--border-default)', paddingTop: 12 }}>
+              <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
+                Kết quả: Đã phân công {batchResult.totalAssigned}/{batchResult.totalUnassignedFound} công việc
+              </div>
+              {batchResult.assignments && batchResult.assignments.length > 0 ? (
+                <div style={{ maxHeight: 240, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {batchResult.assignments.map((item) => (
+                    <div
+                      key={item.taskId}
+                      style={{
+                        padding: '8px 10px',
+                        borderRadius: 6,
+                        border: '1px solid var(--border-default)',
+                        background: 'var(--bg-surface)',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 500, fontSize: 13 }}>{item.taskTitle}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                          {item.selectedCandidate?.reason}
+                        </div>
+                      </div>
+                      <Space size={6} style={{ flexShrink: 0 }}>
+                        <PriorityBadge priority={item.priority} />
+                        <Tag color="blue" style={{ margin: 0 }}>
+                          {item.selectedCandidate?.fullName} ({item.selectedCandidate?.totalScore}đ)
+                        </Tag>
+                      </Space>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{batchResult.message}</div>
+              )}
+            </div>
+          )}
+        </div>
       </Modal>
     </section>
   );
