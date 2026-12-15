@@ -1,4 +1,4 @@
-# Dự án WorkFlow - Hệ thống Quản lý Công việc (Kiến trúc High-Load với Kafka & Redis)
+# Dự án WorkFlow - Hệ thống Quản lý Công việc
 
 
 ## 1. Yêu cầu hệ thống
